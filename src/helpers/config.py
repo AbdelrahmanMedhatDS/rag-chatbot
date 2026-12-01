@@ -14,10 +14,13 @@ class Settings(BaseSettings):
     # database
     MONGODB_URL:str
     MONGODB_DATABASE:str
+    ASSETS_ROOT: str | None = None
 
     # llm  
     GENERATION_BACKEND: str
     EMBEDDING_BACKEND: str
+    GENERATION_ENABLED: bool = True
+    EMBEDDING_ENABLED: bool = True
 
     OPENAI_API_KEY: str = None
     OPENAI_API_URL: str = None

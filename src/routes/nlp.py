@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, status, Request
+from fastapi import APIRouter, HTTPException, status, Request
 from fastapi.responses import JSONResponse
 from schemas import PushRequest, SearchRequest, RetrievedDocumentSchema
 from models import ProjectModel
@@ -21,6 +21,8 @@ nlp_router = APIRouter(
 
 @nlp_router.post("/index/push/{project_id}")
 async def index_project(request: Request, project_id: str, push_request: PushRequest):
+    if request.app.embedding_client is None:
+        raise HTTPException(status_code=503, detail="Required model provider is disabled")
 
     if is_reserved_project_id(project_id):
         if allow_reserved_writes():
@@ -165,6 +167,8 @@ async def get_project_index_info(request: Request, project_id: str):
 
 @nlp_router.post("/index/search/{project_id}")
 async def search_index(request: Request, project_id: str, search_request: SearchRequest):
+    if request.app.embedding_client is None:
+        raise HTTPException(status_code=503, detail="Required model provider is disabled")
     
     project_model = await ProjectModel.create_instance(
         db_client=request.app.db_client
@@ -202,7 +206,9 @@ async def search_index(request: Request, project_id: str, search_request: Search
 
 
 @nlp_router.post("/index/answer/{project_id}")
-async def search_index(request: Request, project_id: str, search_request: SearchRequest):
+async def answer_index(request: Request, project_id: str, search_request: SearchRequest):
+    if request.app.embedding_client is None or request.app.generation_client is None:
+        raise HTTPException(status_code=503, detail="Required model provider is disabled")
     
     try:
         project_model = await ProjectModel.create_instance(

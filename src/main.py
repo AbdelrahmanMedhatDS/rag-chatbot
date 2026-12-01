@@ -1,81 +1,45 @@
-from fastapi import FastAPI # type: ignore
-from routes import base_router, data_router, nlp_router, conversation_router, vectors_router
-from contextlib import asynccontextmanager
-from motor.motor_asyncio import AsyncIOMotorClient # type: ignore
-from helpers.config import get_settings
-from helpers.collections import get_system_reserved_project_ids, build_collection_name
-from stores.llm.LLMProviderFactory import LLMProviderFactory
-from stores.vectordb.VectorDBProviderFactory import VectorDBProviderFactory
-from stores.llm.templates import TemplateParser
-# Set up logging
-import logging
-logger = logging.getLogger(__name__)
-settings = get_settings()
+from contextlib import AsyncExitStack, asynccontextmanager
 
-# Set up Prometheus metrics
+from fastapi import FastAPI
+from motor.motor_asyncio import AsyncIOMotorClient
+
+from helpers.config import get_settings
+from routes import base_router, conversation_router, data_router, nlp_router, vectors_router
+from stores.llm.LLMProviderFactory import LLMProviderFactory
+from stores.llm.templates import TemplateParser
+from stores.vectordb.VectorDBProviderFactory import VectorDBProviderFactory
 from utils import setup_metrics
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """
-    This handles startup and shutdown of resources. Code before `yield` runs at startup.
-    Code after `yield` runs at shutdown.
-    """
+    settings = get_settings()
+    async with AsyncExitStack() as resources:
+        mongo = AsyncIOMotorClient(settings.MONGODB_URL, serverSelectionTimeoutMS=3000)
+        resources.callback(mongo.close)
+        app.mongo_conn = mongo
+        app.db_client = mongo[settings.MONGODB_DATABASE]
 
-    # mongodb 
-    app.mongo_conn = AsyncIOMotorClient(settings.MONGODB_URL)
-    app.db_client = app.mongo_conn[settings.MONGODB_DATABASE]
-    logger.info("INFO:     MongoDB connection established")
+        app.vectordb_client = VectorDBProviderFactory(settings).create(settings.VECTOR_DB_BACKEND)
+        app.vectordb_client.connect()
+        resources.callback(app.vectordb_client.disconnect)
 
-    # vectordb 
-    vectordb_provider_factory = VectorDBProviderFactory(settings)
-    app.vectordb_client = vectordb_provider_factory.create(provider=settings.VECTOR_DB_BACKEND)
-    app.vectordb_client.connect()
-    logger.info(f"INFO:     VectorDB client for {settings.VECTOR_DB_BACKEND} initialized")
-
-    async def validate_system_collections():
-        for collection_id in get_system_reserved_project_ids():
-            collection_name = build_collection_name(collection_id)
-            if not app.vectordb_client.is_collection_existed(collection_name=collection_name):
-                logger.warning(f"System collection not found: {collection_name}")
-
-    await validate_system_collections()
-
-    # Transformers' (clients) 
-    llm_provider_factory = LLMProviderFactory(settings)
-    # llm generation client
-    app.generation_client = llm_provider_factory.create(provider=settings.GENERATION_BACKEND)
-    app.generation_client.set_generation_model(model_id = settings.GENERATION_MODEL_ID)
-    logger.info(f"INFO:     LLM generation client for {settings.GENERATION_BACKEND} initialized")
+        llms = LLMProviderFactory(settings)
+        app.generation_client = None
+        app.embedding_client = None
+        if settings.GENERATION_ENABLED:
+            app.generation_client = llms.create(settings.GENERATION_BACKEND)
+            app.generation_client.set_generation_model(settings.GENERATION_MODEL_ID)
+        if settings.EMBEDDING_ENABLED:
+            app.embedding_client = llms.create(settings.EMBEDDING_BACKEND)
+            app.embedding_client.set_embedding_model(settings.EMBEDDING_MODEL_ID, settings.EMBEDDING_MODEL_SIZE)
+        app.template_parser = TemplateParser(
+            language=settings.PRIMARY_LANGUAGE, default_language=settings.DEFAULT_LANGUAGE
+        )
+        yield
 
 
-    # llm embedding client
-    app.embedding_client = llm_provider_factory.create(provider=settings.EMBEDDING_BACKEND)
-    app.embedding_client.set_embedding_model(model_id=settings.EMBEDDING_MODEL_ID,
-                                             embedding_size=settings.EMBEDDING_MODEL_SIZE)
-    logger.info(f"INFO:     LLM embedding client for {settings.EMBEDDING_BACKEND} initialized")
-    
-    # template parser
-    app.template_parser = TemplateParser(
-        language=settings.PRIMARY_LANGUAGE,
-        default_language=settings.DEFAULT_LANGUAGE,
-    )
-
-    yield # Application runs here
-
-    app.mongo_conn.close()
-    logger.info("INFO:     MongoDB connection closed")
-
-    app.vectordb_client.disconnect()
-    logger.info(f"INFO:     VectorDB client for {settings.VECTOR_DB_BACKEND} disconnected") 
-
-
-app = FastAPI(lifespan= lifespan, title="Legal RAG Chatbot API")
-
-setup_metrics(app) # Set up Prometheus metrics and endpoint
-
-app.include_router(base_router)
-app.include_router(data_router)
-app.include_router(nlp_router)
-app.include_router(conversation_router)
-app.include_router(vectors_router)
+app = FastAPI(lifespan=lifespan, title="Legal RAG Chatbot API")
+setup_metrics(app)
+for router in (base_router, data_router, nlp_router, conversation_router, vectors_router):
+    app.include_router(router)

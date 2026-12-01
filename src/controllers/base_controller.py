@@ -10,17 +10,9 @@ class BaseController():
 
         # __file__: is a python built in variable give the current file executed full path
         self.src_dir_path = os.path.dirname(os.path.dirname(__file__))
-        self.files_dir_path = os.path.join(
-            self.src_dir_path,
-            "assets",
-            "files"
-        )
-
-        self.database_dir_path = os.path.join(
-            self.src_dir_path,
-            "assets",
-            "database"
-        )
+        assets_root = self.app_settings.ASSETS_ROOT or os.path.join(self.src_dir_path, "assets")
+        self.files_dir_path = os.path.join(assets_root, "files")
+        self.database_dir_path = os.path.join(assets_root, "database")
 
     def get_database_path(self, db_name: str):
         # to prevent classic concurrency bug known as a Race Condition,

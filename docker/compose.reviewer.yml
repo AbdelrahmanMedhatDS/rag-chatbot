@@ -1,0 +1,26 @@
+services:
+  mongo:
+    image: mongo:8.2
+    command: ["mongod", "--replSet", "review", "--bind_ip_all"]
+    volumes:
+      - mongo_review:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'try { rs.status() } catch (_) { rs.initiate({_id:\"review\",members:[{_id:0,host:\"mongo:27017\"}]}) }; if (!db.hello().isWritablePrimary) quit(1)'"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  api:
+    build:
+      context: ..
+      dockerfile: docker/legal-rag-app/Dockerfile
+    env_file: reviewer.env
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5000:8000"
+    volumes:
+      - runtime_review:/runtime
+volumes:
+  mongo_review:
+  runtime_review:

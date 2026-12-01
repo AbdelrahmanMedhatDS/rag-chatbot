@@ -1,0 +1,6 @@
+.git
+.venv
+.rag-runtime
+**/__pycache__
+**/.env
+docker/env/.env*
