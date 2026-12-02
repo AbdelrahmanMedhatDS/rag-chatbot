@@ -152,6 +152,7 @@ class ChunkModel(BaseDataModel):
         result = await self.db_collection.update_many(
             {
                 "_id": {"$in": chunk_ids},
+                "chunk_is_indexed": {"$ne": True},
                 "$or": [
                     {"chunk_is_processing": False},
                     {"chunk_is_processing": {"$exists": False}},

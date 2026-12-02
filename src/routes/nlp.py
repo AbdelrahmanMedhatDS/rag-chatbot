@@ -101,12 +101,17 @@ async def index_project(request: Request, project_id: str, push_request: PushReq
         # Only apply do_reset on the first iteration to avoid deleting previously inserted vectors
         should_reset = push_request.do_reset and first_iteration
         
-        is_inserted = nlp_controller.index_into_vector_db(
-            project=project,
-            chunks=page_chunks,
-            do_reset=should_reset,
-            chunks_ids=chunks_ids
-        )
+        try:
+            is_inserted = await asyncio.to_thread(
+                nlp_controller.index_into_vector_db,
+                project=project,
+                chunks=page_chunks,
+                do_reset=should_reset,
+                chunks_ids=chunks_ids,
+            )
+        except Exception:
+            logger.exception("Vector indexing failed")
+            is_inserted = False
         
         first_iteration = False  # Set to False after first iteration
 
