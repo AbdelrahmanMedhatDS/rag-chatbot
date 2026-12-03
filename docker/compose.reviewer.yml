@@ -9,12 +9,18 @@ services:
       interval: 3s
       timeout: 5s
       retries: 30
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    volumes:
+      - qdrant_review:/qdrant/storage
   api:
     build:
       context: ..
       dockerfile: docker/legal-rag-app/Dockerfile
     env_file: reviewer.env
     depends_on:
+      qdrant:
+        condition: service_started
       mongo:
         condition: service_healthy
     ports:
@@ -24,3 +30,4 @@ services:
 volumes:
   mongo_review:
   runtime_review:
+  qdrant_review:

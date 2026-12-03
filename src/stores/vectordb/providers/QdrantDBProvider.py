@@ -8,10 +8,12 @@ from typing import List, Optional, Any, Tuple
 
 class QdrantDBProvider(VectorDBInterface):
 
-    def __init__(self, db_path: str, distance_method: str):
+    def __init__(self, db_path: str | None, distance_method: str, url: str | None = None, api_key: str | None = None):
 
         self.client = None
         self.db_path = db_path
+        self.url = url
+        self.api_key = api_key
         self.distance_method = None
 
         if distance_method == DistanceMethodEnums.COSINE.value:
@@ -22,7 +24,8 @@ class QdrantDBProvider(VectorDBInterface):
         self.logger = logging.getLogger(__name__)
 
     def connect(self):
-        self.client = QdrantClient(path=self.db_path)
+        self.client = (QdrantClient(url=self.url, api_key=self.api_key, timeout=5)
+                       if self.url else QdrantClient(path=self.db_path))
 
     def disconnect(self):
         if self.client is not None:
@@ -85,11 +88,9 @@ class QdrantDBProvider(VectorDBInterface):
 
     def search_by_vector(self, collection_name: str, vector: list, limit: int = 5):
 
-        results = self.client.search(
-            collection_name=collection_name,
-            query_vector=vector,
-            limit=limit
-        )
+        results = self.client.query_points(
+            collection_name=collection_name, query=vector, limit=limit, with_payload=True
+        ).points
 
         if not results or len(results) == 0:
             self.logger.warning(f"No results found for collection: {collection_name}")
