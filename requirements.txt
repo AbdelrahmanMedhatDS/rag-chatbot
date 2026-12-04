@@ -12,6 +12,7 @@ pydantic-mongo==2.3.0
 openai==2.20.0
 cohere==4.57.0
 qdrant-client==1.20.0
+temporalio==1.38.0
 # pyngrok@latest
 
 # Monitoring and metrics

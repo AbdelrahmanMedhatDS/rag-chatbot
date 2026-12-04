@@ -1,9 +1,11 @@
+import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from helpers.config import get_settings
+from jobs.api import jobs_router
 from routes import base_router, conversation_router, data_router, nlp_router, vectors_router
 from stores.llm.LLMProviderFactory import LLMProviderFactory
 from stores.llm.templates import TemplateParser
@@ -17,6 +19,8 @@ async def lifespan(app: FastAPI):
     async with AsyncExitStack() as resources:
         mongo = AsyncIOMotorClient(settings.MONGODB_URL, serverSelectionTimeoutMS=3000)
         resources.callback(mongo.close)
+        app.temporal_client = None
+        app.temporal_lock = asyncio.Lock()
         app.mongo_conn = mongo
         app.db_client = mongo[settings.MONGODB_DATABASE]
 
@@ -41,5 +45,5 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan, title="Legal RAG Chatbot API")
 setup_metrics(app)
-for router in (base_router, data_router, nlp_router, conversation_router, vectors_router):
+for router in (base_router, data_router, nlp_router, conversation_router, vectors_router, jobs_router):
     app.include_router(router)

@@ -13,6 +13,25 @@ services:
     image: qdrant/qdrant:v1.20.0
     volumes:
       - qdrant_review:/qdrant/storage
+  temporal:
+    image: temporalio/temporal:latest
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--headless", "--db-filename", "/temporal-data/review.db"]
+    volumes:
+      - temporal_review:/temporal-data
+  worker:
+    build:
+      context: ..
+      dockerfile: docker/legal-rag-app/Dockerfile
+    command: ["python", "-m", "jobs.worker"]
+    env_file: reviewer.env
+    depends_on:
+      mongo:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+    restart: on-failure
+    volumes:
+      - runtime_review:/runtime
   api:
     build:
       context: ..
@@ -31,3 +50,4 @@ volumes:
   mongo_review:
   runtime_review:
   qdrant_review:
+  temporal_review:

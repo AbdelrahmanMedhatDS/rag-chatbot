@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     MONGODB_URL:str
     MONGODB_DATABASE:str
     ASSETS_ROOT: str | None = None
+    TEMPORAL_ADDRESS: str | None = None
+    TEMPORAL_NAMESPACE: str = "default"
+    TEMPORAL_TASK_QUEUE: str = "legal-rag-ingestion"
 
     # llm  
     GENERATION_BACKEND: str
