@@ -10,6 +10,7 @@ class ChunkSchema(BaseModel):
     chunk_order: int = Field(..., gt=0)
     chunk_project_id: ObjectId
     chunk_asset_id: Optional[ObjectId] = None
+    chunk_created_at: datetime | None = None
     chunk_is_indexed: bool = Field(default=False)
     chunk_indexed_at: Optional[datetime] = None
     chunk_is_processing: bool = Field(default=False)

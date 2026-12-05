@@ -1,6 +1,9 @@
 import asyncio
 import hashlib
+import json
 import uuid
+
+from datetime import datetime, timezone
 
 from bson import ObjectId
 from pymongo import UpdateOne
@@ -13,7 +16,7 @@ from schemas import ChunkSchema, ProjectSchema
 
 from .checkpoints import ProcessingReceipts
 from .progress import heartbeat_while
-from .workflows import ProcessJob
+from .workflows import BatchOutcome, IndexBatch, ProcessJob, RETRY
 
 
 class IngestionActivities:
@@ -58,6 +61,7 @@ class IngestionActivities:
             record = ChunkSchema(
                 chunk_text=chunk.page_content, chunk_metadata=chunk.metadata, chunk_order=position,
                 chunk_project_id=project["_id"], chunk_asset_id=asset.id, chunk_is_indexed=False,
+                chunk_created_at=datetime.now(timezone.utc),
             ).model_dump(exclude_unset=True, by_alias=True)
             operations.append(UpdateOne({"_id": chunk_id}, {"$setOnInsert": record}, upsert=True))
 
@@ -100,3 +104,67 @@ class IngestionActivities:
         if acknowledged != len(ids):
             raise ApplicationError("Indexing claim changed before acknowledgement")
         return completed + acknowledged
+
+    @activity.defn
+    async def index_snapshot_batch(self, job: IndexBatch) -> BatchOutcome:
+        if self.indexing is None:
+            raise ApplicationError("Embedding provider is disabled", non_retryable=True)
+
+        activity.heartbeat("claiming_chunks")
+        record = await ProjectModel(self.db).db_collection.find_one({"project_id": job.project_id})
+        if record is None:
+            raise ApplicationError("Unknown project", non_retryable=True)
+        project = ProjectSchema(**record)
+        model = ChunkModel(self.db)
+        info = activity.info()
+        owner = f"{info.workflow_run_id}:{info.activity_id}"
+        completed = 0
+        pending = []
+        if info.attempt > 1:
+            previous = await model.db_collection.find({
+                "chunk_project_id": project.id, "chunk_processing_owner": owner,
+            }).to_list(length=50)
+            completed = sum(bool(row.get("chunk_is_indexed")) for row in previous)
+            pending = [ChunkSchema(**row) for row in previous if not row.get("chunk_is_indexed")]
+        if not pending and not completed:
+            pending = await model.get_and_lock_unindexed_chunks(
+                project.id, owner=owner, lock_timeout_minutes=20, cutoff=job.cutoff
+            )
+        if not pending:
+            return BatchOutcome(completed, not completed and await model.has_unindexed_snapshot(project.id, job.cutoff))
+
+        ids = [chunk.id for chunk in pending]
+        vector_ids = [str(uuid.uuid5(uuid.NAMESPACE_OID, str(chunk_id))) for chunk_id in ids]
+        settings = self.indexing.app_settings
+        profile = (settings.EMBEDDING_BACKEND, settings.EMBEDDING_MODEL_ID, settings.EMBEDDING_MODEL_SIZE, settings.OPENAI_API_URL)
+        signatures = [
+            hashlib.sha256(json.dumps((profile, chunk.chunk_text), ensure_ascii=False).encode()).hexdigest()
+            for chunk in pending
+        ]
+        try:
+            existing = set()
+            lookup = getattr(self.indexing.vectordb_client, "matching_written_vectors", None)
+            if info.attempt > 1 and lookup:
+                name = self.indexing.create_collection_name(project.project_id)
+                existing = await heartbeat_while(
+                    asyncio.to_thread(lookup, name, dict(zip(vector_ids, signatures))), "confirming_vectors"
+                )
+
+            missing = [(chunk, vector, signature) for chunk, vector, signature in zip(pending, vector_ids, signatures)
+                       if vector not in existing]
+            if missing:
+                chunks, vectors, fingerprints = (list(items) for items in zip(*missing))
+                success = await heartbeat_while(asyncio.to_thread(
+                    self.indexing.index_into_vector_db, project, chunks, vectors, embedding_fingerprints=fingerprints,
+                ), "writing_vectors")
+                if not success:
+                    raise ApplicationError("Vector write failed")
+        except Exception:
+            if info.attempt >= RETRY.maximum_attempts:
+                await model.mark_chunks_unindexed(ids, owner=owner)
+            raise
+
+        acknowledged = await model.mark_chunks_indexed(ids, owner=owner)
+        if acknowledged != len(ids):
+            raise ApplicationError("Indexing claim changed before acknowledgement")
+        return BatchOutcome(completed + acknowledged)

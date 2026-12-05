@@ -1,4 +1,5 @@
 from qdrant_client import models, QdrantClient # type: ignore
+from qdrant_client.http.exceptions import UnexpectedResponse
 from ..VectorDBInterface import VectorDBInterface
 from ..VectorDBEnums import DistanceMethodEnums
 import logging
@@ -173,6 +174,18 @@ class QdrantDBProvider(VectorDBInterface):
 
         all_results.sort(key=lambda item: item.score, reverse=True)
         return all_results[:limit]
+
+    def matching_written_vectors(self, collection_name, expected):
+        try:
+            points = self.client.retrieve(collection_name, ids=list(expected), with_payload=True, with_vectors=False)
+        except UnexpectedResponse as error:
+            if error.status_code != 404:
+                raise
+            return set()
+        return {
+            str(point.id) for point in points
+            if ((point.payload or {}).get("metadata") or {}).get("rag_embedding_fingerprint") == expected.get(str(point.id))
+        }
 
     def scroll_collection(
         self,

@@ -6,6 +6,7 @@ from temporalio.worker import Worker
 
 from controllers import NLPController
 from helpers import get_settings
+from models import ChunkModel
 from stores.llm.LLMProviderFactory import LLMProviderFactory
 from stores.vectordb.VectorDBProviderFactory import VectorDBProviderFactory
 
@@ -30,12 +31,20 @@ async def main():
             embedder = LLMProviderFactory(settings).create(settings.EMBEDDING_BACKEND)
             embedder.set_embedding_model(settings.EMBEDDING_MODEL_ID, settings.EMBEDDING_MODEL_SIZE)
             indexing = NLPController(vectors, None, embedder, None)
-        activities = IngestionActivities(mongo[settings.MONGODB_DATABASE], indexing)
+        db = mongo[settings.MONGODB_DATABASE]
+        if indexing is not None:
+            await ChunkModel(db).db_collection.create_index(
+                [("chunk_project_id", 1), ("chunk_processing_owner", 1)],
+                name="chunk_index_claim_owner",
+                partialFilterExpression={"chunk_processing_owner": {"$exists": True}},
+            )
+        activities = IngestionActivities(db, indexing)
         await activities.receipts.initialize()
         worker = Worker(
             client, task_queue=settings.TEMPORAL_TASK_QUEUE,
             workflows=[ProcessUpload, IndexProject],
-            activities=[activities.process_upload, activities.index_batch], max_concurrent_activities=4,
+            activities=[activities.process_upload, activities.index_batch, activities.index_snapshot_batch],
+            max_concurrent_activities=4,
         )
         await worker.run()
     finally:

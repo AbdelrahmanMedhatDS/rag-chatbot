@@ -3,7 +3,7 @@ from schemas import ChunkSchema
 from enums import DataBaseEnum
 from bson.objectid import ObjectId
 from pymongo import InsertOne
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List
 
 class ChunkModel(BaseDataModel):
@@ -35,6 +35,7 @@ class ChunkModel(BaseDataModel):
 
 
     async def insert_chunk_in_db(self, chunk: ChunkSchema):
+        chunk.chunk_created_at = datetime.now(timezone.utc)
         result = await self.db_collection.insert_one(chunk.model_dump(by_alias=True, exclude_unset=True))
         chunk.id = result.inserted_id
         return chunk
@@ -51,11 +52,12 @@ class ChunkModel(BaseDataModel):
 
     async def insert_many_chunks_in_db(self, chunks: list, batch_size: int=100):
 
+        created_at = datetime.now(timezone.utc)
         for i in range(0, len(chunks), batch_size):
             batch = chunks[i:i+batch_size]
 
             operations = [ # ready for bulk_write
-                InsertOne(chunk.model_dump(by_alias=True, exclude_unset=True))
+                InsertOne({**chunk.model_dump(by_alias=True, exclude_unset=True), "chunk_created_at": created_at})
                 for chunk in batch
             ]
 
@@ -102,7 +104,7 @@ class ChunkModel(BaseDataModel):
         ]
     
     async def get_and_lock_unindexed_chunks(self, project_id: ObjectId, page_size: int=50,
-                                             lock_timeout_minutes: int=10, owner: str | None = None):
+                                             lock_timeout_minutes: int=10, owner: str | None = None, cutoff: datetime | None = None):
         """
         Atomically fetch unindexed chunks and mark them as being processed.
         This prevents race conditions when multiple processes try to index simultaneously.
@@ -135,6 +137,9 @@ class ChunkModel(BaseDataModel):
                 }
             ]
         }
+
+        if cutoff is not None:
+            query["$and"].append(self.snapshot_filter(cutoff))
 
         # Get chunk IDs (no skip — pool shrinks as we lock)
         cursor = self.db_collection.find(query, {"_id": 1}).sort(
@@ -172,6 +177,15 @@ class ChunkModel(BaseDataModel):
 
         return []
 
+    @staticmethod
+    def snapshot_filter(cutoff):
+        return {"$or": [{"chunk_created_at": {"$lte": cutoff}}, {"chunk_created_at": {"$exists": False}}]}
+
+    async def has_unindexed_snapshot(self, project_id, cutoff):
+        return await self.db_collection.find_one({
+            "chunk_project_id": project_id, "chunk_is_indexed": {"$ne": True}, **self.snapshot_filter(cutoff),
+        }, {"_id": 1}) is not None
+
     async def mark_chunks_indexed(self, chunk_ids: List[ObjectId], owner: str | None = None):
         if not chunk_ids:
             return 0
@@ -199,7 +213,7 @@ class ChunkModel(BaseDataModel):
 
         return result.modified_count
     
-    async def mark_chunks_unindexed(self, chunk_ids: List[ObjectId]):
+    async def mark_chunks_unindexed(self, chunk_ids: List[ObjectId], owner: str | None = None):
         """Rollback method: clears both indexed flag AND processing lock"""
         if not chunk_ids:
             return 0
@@ -209,11 +223,15 @@ class ChunkModel(BaseDataModel):
             for cid in chunk_ids
         ]
 
+        query = {"_id": {"$in": normalized_ids}}
+        if owner is not None:
+            query["chunk_processing_owner"] = owner
+            query["chunk_is_indexed"] = {"$ne": True}
         result = await self.db_collection.update_many(
-            {"_id": {"$in": normalized_ids}},
+            query,
             {
                 "$set": {"chunk_is_indexed": False, "chunk_is_processing": False},
-                "$unset": {"chunk_indexed_at": "", "chunk_processing_at": ""}
+                "$unset": {"chunk_indexed_at": "", "chunk_processing_at": "", "chunk_processing_owner": ""}
             }
         )
 

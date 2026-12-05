@@ -66,6 +66,7 @@ async def index_project(request: Request, project_id: str, push_request: PushReq
         template_parser=request.app.template_parser
     )
 
+    claim_owner = str(uuid.uuid4())
     has_records = True
     page_no = 1
     inserted_items_count = 0
@@ -78,7 +79,7 @@ async def index_project(request: Request, project_id: str, push_request: PushReq
             # locks the returned chunks, shrinking the unindexed pool.
             # Stale locks (from crashed runs) auto-expire after 10 min.
             page_chunks = await chunk_model.get_and_lock_unindexed_chunks(
-                project_id=project.id
+                project_id=project.id, owner=claim_owner
             )
         else:
             # Full re-index: use normal pagination with skip
@@ -117,7 +118,7 @@ async def index_project(request: Request, project_id: str, push_request: PushReq
 
         if not is_inserted:
             # Rollback: clear both indexed flag AND processing lock
-            await chunk_model.mark_chunks_unindexed(chunk_ids=chunk_object_ids)
+            await chunk_model.mark_chunks_unindexed(chunk_ids=chunk_object_ids, owner=claim_owner if index_only_new else None)
             return JSONResponse(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={
@@ -127,7 +128,7 @@ async def index_project(request: Request, project_id: str, push_request: PushReq
         
         # Mark chunks as indexed AFTER successful vector DB insertion
         # (for index_only_new this also clears the processing lock)
-        await chunk_model.mark_chunks_indexed(chunk_ids=chunk_object_ids)
+        await chunk_model.mark_chunks_indexed(chunk_ids=chunk_object_ids, owner=claim_owner if index_only_new else None)
         
         inserted_items_count += len(page_chunks)
         

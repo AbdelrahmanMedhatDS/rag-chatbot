@@ -58,7 +58,8 @@ async def submit(request: Request, project_id: str, key: str, kind: str, workflo
     if is_reserved_project_id(project_id) and not allow_reserved_writes():
         raise HTTPException(403, "Project is reserved")
     identifier = job_prefix(project_id) + hashlib.sha256(f"{kind}:{key}".encode()).hexdigest()
-    fingerprint = hashlib.sha256(json.dumps(asdict(job), sort_keys=True).encode()).hexdigest()
+    inputs = {name: value for name, value in asdict(job).items() if value is not None}
+    fingerprint = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
     client = await temporal_client(request)
     try:
         try:

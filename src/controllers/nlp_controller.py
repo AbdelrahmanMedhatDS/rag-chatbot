@@ -44,14 +44,19 @@ class NLPController(BaseController):
     
     def index_into_vector_db(self, project: ProjectSchema, chunks: List[ChunkSchema],
                                    chunks_ids: List[str], 
-                                   do_reset: bool = False):
+                                   do_reset: bool = False, embedding_fingerprints: list[str] | None = None):
         
         # step1: get collection name
         collection_name = self.create_collection_name(project_id=project.project_id)
 
         # step2: manage items
         texts = [ c.chunk_text for c in chunks ]
-        metadata = [ c.chunk_metadata for c in  chunks]
+        metadata = [c.chunk_metadata for c in chunks]
+        if embedding_fingerprints is not None:
+            metadata = [
+                {**attributes, "rag_embedding_fingerprint": fingerprint}
+                for attributes, fingerprint in zip(metadata, embedding_fingerprints, strict=True)
+            ]
         
         vectors = self.embedding_client.embed_texts(
             texts=texts,
