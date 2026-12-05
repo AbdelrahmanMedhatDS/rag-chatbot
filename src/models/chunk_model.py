@@ -102,7 +102,7 @@ class ChunkModel(BaseDataModel):
         ]
     
     async def get_and_lock_unindexed_chunks(self, project_id: ObjectId, page_size: int=50,
-                                             lock_timeout_minutes: int=10):
+                                             lock_timeout_minutes: int=10, owner: str | None = None):
         """
         Atomically fetch unindexed chunks and mark them as being processed.
         This prevents race conditions when multiple processes try to index simultaneously.
@@ -159,20 +159,20 @@ class ChunkModel(BaseDataModel):
                     {"chunk_processing_at": {"$lt": stale_cutoff}}
                 ]
             },
-            {"$set": {"chunk_is_processing": True, "chunk_processing_at": now}}
+            {"$set": {"chunk_is_processing": True, "chunk_processing_at": now, "chunk_processing_owner": owner}}
         )
 
         if result.modified_count > 0:
             # Fetch full data only for the chunks we actually locked
             locked_chunks = await self.db_collection.find(
-                {"_id": {"$in": chunk_ids}, "chunk_is_processing": True, "chunk_processing_at": now}
+                {"_id": {"$in": chunk_ids}, "chunk_is_processing": True, "chunk_processing_at": now, "chunk_processing_owner": owner}
             ).to_list(length=None)
 
             return [ChunkSchema(**record) for record in locked_chunks]
 
         return []
 
-    async def mark_chunks_indexed(self, chunk_ids: List[ObjectId]):
+    async def mark_chunks_indexed(self, chunk_ids: List[ObjectId], owner: str | None = None):
         if not chunk_ids:
             return 0
 
@@ -181,8 +181,12 @@ class ChunkModel(BaseDataModel):
             for cid in chunk_ids
         ]
 
+        query = {"_id": {"$in": normalized_ids}}
+        if owner is not None:
+            query["chunk_processing_owner"] = owner
+            query["chunk_is_indexed"] = {"$ne": True}
         result = await self.db_collection.update_many(
-            {"_id": {"$in": normalized_ids}},
+            query,
             {
                 "$set": {
                     "chunk_is_indexed": True,

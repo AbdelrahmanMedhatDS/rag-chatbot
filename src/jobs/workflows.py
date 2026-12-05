@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from temporalio import workflow
@@ -26,3 +26,26 @@ class ProcessUpload:
             schedule_to_close_timeout=timedelta(minutes=25),
             retry_policy=RETRY,
         )
+
+
+@dataclass
+class IndexJob:
+    project_id: str
+    total: int = 0
+
+
+@workflow.defn
+class IndexProject:
+    @workflow.run
+    async def run(self, job: IndexJob) -> int:
+        total = job.total
+        for _ in range(100):
+            count = await workflow.execute_activity(
+                "index_batch", job.project_id, result_type=int,
+                start_to_close_timeout=timedelta(minutes=3),
+                schedule_to_close_timeout=timedelta(minutes=15), retry_policy=RETRY,
+            )
+            if not count:
+                return total
+            total += count
+        workflow.continue_as_new(replace(job, total=total))

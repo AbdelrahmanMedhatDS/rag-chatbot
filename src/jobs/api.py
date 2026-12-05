@@ -16,7 +16,7 @@ from helpers import get_settings
 from helpers.collections import allow_reserved_writes, is_reserved_project_id
 from models import AssetModel, ProjectModel
 
-from .workflows import ProcessJob, ProcessUpload
+from .workflows import IndexJob, IndexProject, ProcessJob, ProcessUpload
 
 jobs_router = APIRouter(prefix="/api/v1", tags=["ingestion jobs"])
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -74,6 +74,15 @@ async def submit(request: Request, project_id: str, key: str, kind: str, workflo
     except RPCError as error:
         raise HTTPException(503, "Temporal service is unavailable") from error
     return {"job_id": identifier, "status_url": str(request.url_for("get_job", project_id=project_id, job_id=identifier))}
+
+
+@jobs_router.post("/nlp/index/push/{project_id}/jobs", status_code=202)
+async def enqueue_indexing(request: Request, project_id: str, idempotency_key: IdempotencyKey):
+    if request.app.embedding_client is None:
+        raise HTTPException(503, "Embedding provider is disabled")
+    if not await ProjectModel(request.app.db_client).db_collection.find_one({"project_id": project_id}, {"_id": 1}):
+        raise HTTPException(404, "Unknown project")
+    return await submit(request, project_id, idempotency_key, "index", IndexProject.run, IndexJob(project_id))
 
 
 @jobs_router.post("/data/process/{project_id}/jobs", status_code=202)

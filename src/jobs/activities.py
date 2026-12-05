@@ -1,21 +1,23 @@
 import asyncio
 import hashlib
+import uuid
 
 from bson import ObjectId
 from pymongo import UpdateOne
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from controllers import ProcessController
+from controllers import NLPController, ProcessController
 from models import AssetModel, ChunkModel, ProjectModel
-from schemas import ChunkSchema
+from schemas import ChunkSchema, ProjectSchema
 
 from .workflows import ProcessJob
 
 
 class IngestionActivities:
-    def __init__(self, db):
+    def __init__(self, db, indexing: NLPController | None = None):
         self.db = db
+        self.indexing = indexing
 
     @activity.defn
     async def process_upload(self, job: ProcessJob) -> int:
@@ -56,3 +58,35 @@ class IngestionActivities:
 
             await session.with_transaction(save)
         return len(chunks)
+
+    @activity.defn
+    async def index_batch(self, project_id: str) -> int:
+        if self.indexing is None:
+            raise ApplicationError("Embedding provider is disabled", non_retryable=True)
+        record = await ProjectModel(self.db).db_collection.find_one({"project_id": project_id})
+        if record is None:
+            raise ApplicationError("Unknown project", non_retryable=True)
+        project = ProjectSchema(**record)
+        model = ChunkModel(self.db)
+        info = activity.info()
+        owner = f"{info.workflow_run_id}:{info.activity_id}"
+        completed = 0
+        pending = []
+        if info.attempt > 1:
+            previous = await model.db_collection.find({
+                "chunk_project_id": project.id, "chunk_processing_owner": owner,
+            }).to_list(length=50)
+            completed = sum(bool(chunk.get("chunk_is_indexed")) for chunk in previous)
+            pending = [ChunkSchema(**chunk) for chunk in previous if not chunk.get("chunk_is_indexed")]
+        if not pending and not completed:
+            pending = await model.get_and_lock_unindexed_chunks(project.id, owner=owner, lock_timeout_minutes=20)
+        if not pending:
+            return completed
+        ids = [chunk.id for chunk in pending]
+        vectors = [str(uuid.uuid5(uuid.NAMESPACE_OID, str(chunk_id))) for chunk_id in ids]
+        if not await asyncio.to_thread(self.indexing.index_into_vector_db, project, pending, vectors):
+            raise ApplicationError("Vector write failed")
+        acknowledged = await model.mark_chunks_indexed(ids, owner=owner)
+        if acknowledged != len(ids):
+            raise ApplicationError("Indexing claim changed before acknowledgement")
+        return completed + acknowledged
