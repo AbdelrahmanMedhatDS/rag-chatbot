@@ -16,6 +16,7 @@ from helpers import get_settings
 from helpers.collections import allow_reserved_writes, is_reserved_project_id
 from models import AssetModel, ProjectModel
 
+from .progress import public_progress
 from .workflows import IndexJob, IndexProject, ProcessJob, ProcessUpload
 
 jobs_router = APIRouter(prefix="/api/v1", tags=["ingestion jobs"])
@@ -112,6 +113,8 @@ async def get_job(request: Request, project_id: str, job_id: str):
         result = {"job_id": job_id, "status": status.name.lower()}
         if status == WorkflowExecutionStatus.COMPLETED:
             result["processed_items"] = await handle.result(rpc_timeout=timedelta(seconds=5))
+        elif status == WorkflowExecutionStatus.RUNNING:
+            result["progress"] = await public_progress(description, client.data_converter)
         elif status == WorkflowExecutionStatus.FAILED:
             result["error"] = "Job failed. Review the worker logs."
         return result

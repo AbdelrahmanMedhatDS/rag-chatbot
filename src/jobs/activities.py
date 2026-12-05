@@ -11,6 +11,8 @@ from controllers import NLPController, ProcessController
 from models import AssetModel, ChunkModel, ProjectModel
 from schemas import ChunkSchema, ProjectSchema
 
+from .checkpoints import ProcessingReceipts
+from .progress import heartbeat_while
 from .workflows import ProcessJob
 
 
@@ -18,9 +20,16 @@ class IngestionActivities:
     def __init__(self, db, indexing: NLPController | None = None):
         self.db = db
         self.indexing = indexing
+        self.receipts = ProcessingReceipts(db)
 
     @activity.defn
     async def process_upload(self, job: ProcessJob) -> int:
+        info = activity.info()
+        receipt_key = f"{info.workflow_run_id}:{info.activity_id}"
+        if info.attempt > 1:
+            processed = await self.receipts.lookup(receipt_key)
+            if processed is not None:
+                return processed
         project = await ProjectModel(self.db).db_collection.find_one({"project_id": job.project_id})
         if project is None:
             raise ApplicationError("Unknown project", non_retryable=True)
@@ -34,14 +43,14 @@ class IngestionActivities:
             return processor.process_file_content(documents, job.chunk_size, job.overlap_size) if documents else []
 
         try:
-            chunks = await asyncio.to_thread(extract)
+            chunks = await heartbeat_while(asyncio.to_thread(extract), "extracting")
         except (OSError, ValueError, RuntimeError) as error:
             raise ApplicationError("Document could not be processed", non_retryable=True) from error
         if not chunks:
             raise ApplicationError("Document contains no extractable text", non_retryable=True)
 
         collection = (await ChunkModel.create_instance(self.db)).db_collection
-        workflow_id = activity.info().workflow_id
+        workflow_id = info.workflow_id
         operations = []
         for position, chunk in enumerate(chunks, start=1):
             digest = hashlib.sha256(f"{workflow_id}:{position}".encode()).digest()
@@ -55,8 +64,9 @@ class IngestionActivities:
         async with await self.db.client.start_session() as session:
             async def save(transaction):
                 await collection.bulk_write(operations, ordered=False, session=transaction)
+                await self.receipts.save(receipt_key, len(chunks), transaction)
 
-            await session.with_transaction(save)
+            await heartbeat_while(session.with_transaction(save), "saving_chunks")
         return len(chunks)
 
     @activity.defn

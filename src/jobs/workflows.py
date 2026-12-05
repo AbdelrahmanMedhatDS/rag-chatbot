@@ -20,10 +20,11 @@ class ProcessJob:
 class ProcessUpload:
     @workflow.run
     async def run(self, job: ProcessJob) -> int:
+        heartbeat = timedelta(seconds=30) if workflow.patched("process-activity-heartbeats") else None
         return await workflow.execute_activity(
             "process_upload", job, result_type=int,
             start_to_close_timeout=timedelta(minutes=5),
-            schedule_to_close_timeout=timedelta(minutes=25),
+            schedule_to_close_timeout=timedelta(minutes=25), heartbeat_timeout=heartbeat,
             retry_policy=RETRY,
         )
 

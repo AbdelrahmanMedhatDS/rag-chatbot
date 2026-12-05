@@ -31,6 +31,7 @@ async def main():
             embedder.set_embedding_model(settings.EMBEDDING_MODEL_ID, settings.EMBEDDING_MODEL_SIZE)
             indexing = NLPController(vectors, None, embedder, None)
         activities = IngestionActivities(mongo[settings.MONGODB_DATABASE], indexing)
+        await activities.receipts.initialize()
         worker = Worker(
             client, task_queue=settings.TEMPORAL_TASK_QUEUE,
             workflows=[ProcessUpload, IndexProject],
