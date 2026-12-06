@@ -5,7 +5,7 @@ from typing import List, Tuple
 from .base_controller import BaseController
 from .project_controller import ProjectController
 from langchain_community.document_loaders import TextLoader # type: ignore
-from langchain_community.document_loaders import PyMuPDFLoader # type: ignore
+import pymupdf
 from langchain_core.documents import Document # type: ignore
 from enums import ProcessingEnum
 from langchain_text_splitters import RecursiveCharacterTextSplitter # type: ignore
@@ -18,47 +18,46 @@ class ProcessController(BaseController):
         self.project_path = ProjectController().get_project_path(project_id=project_id)
 
     
-    def get_file_extension(self, file_id:str):
-        return os.path.splitext(file_id)[-1]
-
-
-    # 1. Instantiate the loader with the file path
-    def get_file_loader(self, file_id:str):
-
-        file_ext = self.get_file_extension(file_id=file_id)
-        
-        file_path = os.path.join(
-            self.project_path,
-            file_id
-        )
-
-        if not os.path.exists(file_path):
+    def get_file_content(self, file_id: str):
+        file_path = os.path.realpath(os.path.join(self.project_path, file_id))
+        if os.path.dirname(file_path) != self.project_path or not os.path.isfile(file_path):
             return None
-        
-        if file_ext == ProcessingEnum.TXT.value:
-            return TextLoader(file_path, encoding="utf-8")
-
-        if file_ext == ProcessingEnum.PDF.value:
-            return PyMuPDFLoader(file_path)
-        
+        extension = os.path.splitext(file_id)[-1].lower()
+        if extension == ProcessingEnum.JSONL.value:
+            return self.load_jsonl_documents(file_path)
+        if extension == ProcessingEnum.TXT.value:
+            return TextLoader(file_path, encoding="utf-8").load()
+        if extension == ProcessingEnum.PDF.value:
+            return self.load_pdf(file_path)
         return None
-    
-    # 2. "Load" the data (Fetch -> Parse -> Standardize)
-    def get_file_content(self,file_id:str):
 
-        file_ext = self.get_file_extension(file_id=file_id)
-        file_path = os.path.join(self.project_path, file_id)
-
-        if file_ext == ProcessingEnum.JSONL.value:
-            return self.load_jsonl_documents(file_path=file_path)
-
-        loader = self.get_file_loader(file_id=file_id)
-       
-        if loader is None:
-            return None
-        
-        docs = loader.load()
-        return docs # Result: docs is a list of Document objects
+    def load_pdf(self, file_path: str) -> list[Document]:
+        settings = self.app_settings
+        pages = []
+        ocr_pages = 0
+        with pymupdf.open(file_path) as pdf:
+            if pdf.needs_pass:
+                raise ValueError("Encrypted PDF")
+            for page in pdf:
+                text = page.get_text(sort=True).strip()
+                extraction = "native"
+                if settings.OCR_ENABLED and len(text) < settings.OCR_MIN_NATIVE_CHARS and page.get_image_info():
+                    ocr_pages += 1
+                    if ocr_pages > settings.OCR_MAX_PAGES:
+                        raise ValueError("PDF exceeds the OCR page limit")
+                    if page.rect.width * page.rect.height > 2_000_000:
+                        raise ValueError("PDF page exceeds the OCR render limit")
+                    textpage = page.get_textpage_ocr(
+                        language=settings.OCR_LANGUAGES, dpi=200, full=True, tessdata=settings.OCR_TESSDATA,
+                    )
+                    recognized = page.get_text(textpage=textpage, sort=True).strip()
+                    if len(recognized) > len(text):
+                        text, extraction = recognized, "ocr"
+                if text:
+                    pages.append(Document(page_content=text, metadata={
+                        "source": os.path.basename(file_path), "page": page.number, "extraction": extraction,
+                    }))
+        return pages
 
     def load_jsonl_records(self, file_path: str) -> List[dict]:
         records: List[dict] = []

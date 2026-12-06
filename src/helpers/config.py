@@ -10,6 +10,11 @@ class Settings(BaseSettings):
     FILE_VALIDE_TYPES:List[str]
     FILE_MAX_SIZE:int
     MAX_CHUNK_SIZE:int
+    OCR_ENABLED: bool = False
+    OCR_LANGUAGES: str = "ara+eng"
+    OCR_TESSDATA: str | None = None
+    OCR_MAX_PAGES: int = 120
+    OCR_MIN_NATIVE_CHARS: int = 32
 
     # database
     MONGODB_URL:str
