@@ -8,6 +8,7 @@ from langchain_community.document_loaders import TextLoader # type: ignore
 import pymupdf
 from langchain_core.documents import Document # type: ignore
 from enums import ProcessingEnum
+from helpers.legal_text import ARTICLE_HEADING, normalize_digits
 from langchain_text_splitters import RecursiveCharacterTextSplitter # type: ignore
 
 class ProcessController(BaseController):
@@ -153,9 +154,11 @@ class ProcessController(BaseController):
         return law_documents, qa_documents
     
     
-    def process_file_content(self, docs: list,
-                        chunk_size: int=100, overlap_size: int=20):
+    def process_file_content(self, docs: list, chunk_size: int = 100, overlap_size: int = 20,
+                             strategy: str = "recursive"):
 
+        if strategy == "legal_article":
+            docs = self.split_articles(docs)
         # get the splitter obj 
         # text splitter take text while loader return docs:list
         text_splitter = RecursiveCharacterTextSplitter(
@@ -184,3 +187,32 @@ class ProcessController(BaseController):
         # chunks = text_splitter.split_documents(docs)
         
         return chunks
+
+    @staticmethod
+    def split_articles(documents: list[Document]) -> list[Document]:
+        segments = []
+        previous_page = None
+        previous_source = None
+        article = None
+        for document in documents:
+            source = document.metadata.get("source")
+            page = document.metadata.get("page")
+            if not isinstance(page, int) or previous_page != page - 1 or source != previous_source:
+                article = document.metadata.get("article")
+            text = document.page_content
+            start = 0
+            for match in ARTICLE_HEADING.finditer(text):
+                if match.start() > start and text[start:match.start()].strip():
+                    metadata = {**document.metadata}
+                    if article is not None:
+                        metadata["article"] = article
+                    segments.append(Document(page_content=text[start:match.start()], metadata=metadata))
+                article = normalize_digits(match.group(1))
+                start = match.start()
+            if text[start:].strip():
+                metadata = {**document.metadata}
+                if article is not None:
+                    metadata["article"] = article
+                segments.append(Document(page_content=text[start:], metadata=metadata))
+            previous_source, previous_page = source, page
+        return segments

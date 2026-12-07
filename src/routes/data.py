@@ -208,7 +208,8 @@ async def process_endpoint(request: Request, project_id:str, process_request:Pro
         file_chunks = process_controller.process_file_content(
             docs=file_content, 
             chunk_size=chunk_size,
-            overlap_size=overlap_size
+            overlap_size=overlap_size,
+            strategy=process_request.chunk_strategy,
         )
 
         if file_chunks is None or len(file_chunks) == 0:
@@ -381,7 +382,8 @@ async def import_dataset(request: Request, dataset_request: DatasetImportRequest
         law_chunks = process_controller.process_file_content(
             docs=law_docs,
             chunk_size=chunk_size,
-            overlap_size=overlap_size
+            overlap_size=overlap_size,
+            strategy=dataset_request.chunk_strategy,
         )
 
     qa_chunks = qa_docs

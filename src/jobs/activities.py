@@ -43,7 +43,9 @@ class IngestionActivities:
         def extract():
             processor = ProcessController(job.project_id)
             documents = processor.get_file_content(job.file_id)
-            return processor.process_file_content(documents, job.chunk_size, job.overlap_size) if documents else []
+            return processor.process_file_content(
+                documents, chunk_size=job.chunk_size, overlap_size=job.overlap_size, strategy=job.chunk_strategy
+            ) if documents else []
 
         try:
             chunks = await heartbeat_while(asyncio.to_thread(extract), "extracting")

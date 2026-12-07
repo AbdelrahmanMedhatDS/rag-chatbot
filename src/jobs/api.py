@@ -15,6 +15,7 @@ from temporalio.service import RPCError, RPCStatusCode
 from helpers import get_settings
 from helpers.collections import allow_reserved_writes, is_reserved_project_id
 from models import AssetModel, ProjectModel
+from schemas.requests.data_schema import ChunkStrategy
 
 from .progress import public_progress
 from .workflows import IndexJob, IndexProject, ProcessJob, ProcessUpload
@@ -27,6 +28,7 @@ class ProcessJobRequest(BaseModel):
     file_id: str = Field(min_length=1, max_length=255)
     chunk_size: int = Field(default=100, gt=0, le=8000)
     overlap_size: int = Field(default=20, ge=0)
+    chunk_strategy: ChunkStrategy = "recursive"
 
     @model_validator(mode="after")
     def check_overlap(self):
@@ -98,7 +100,7 @@ async def enqueue_processing(request: Request, project_id: str, body: ProcessJob
     if asset is None:
         raise HTTPException(404, "Unknown asset")
     return await submit(request, project_id, idempotency_key, "process", ProcessUpload.run, ProcessJob(
-        project_id, str(asset.id), body.file_id, body.chunk_size, body.overlap_size
+        project_id, str(asset.id), body.file_id, body.chunk_size, body.overlap_size, body.chunk_strategy
     ))
 
 

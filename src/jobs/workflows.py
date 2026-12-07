@@ -15,6 +15,7 @@ class ProcessJob:
     file_id: str
     chunk_size: int
     overlap_size: int
+    chunk_strategy: str = "recursive"
 
 
 @workflow.defn
