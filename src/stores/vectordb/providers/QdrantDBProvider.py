@@ -1,4 +1,4 @@
-from qdrant_client import models, QdrantClient # type: ignore
+from qdrant_client import models, QdrantClient
 from qdrant_client.http.exceptions import UnexpectedResponse
 from ..VectorDBInterface import VectorDBInterface
 from ..VectorDBEnums import DistanceMethodEnums
@@ -9,12 +9,13 @@ from typing import List, Optional, Any, Tuple
 
 class QdrantDBProvider(VectorDBInterface):
 
-    def __init__(self, db_path: str | None, distance_method: str, url: str | None = None, api_key: str | None = None):
+    def __init__(self, db_path: str | None, distance_method: str, url: str | None = None, api_key: str | None = None, hybrid: bool = False):
 
         self.client = None
         self.db_path = db_path
         self.url = url
         self.api_key = api_key
+        self.hybrid = hybrid
         self.distance_method = None
 
         if distance_method == DistanceMethodEnums.COSINE.value:
@@ -53,14 +54,31 @@ class QdrantDBProvider(VectorDBInterface):
                 return False
             exists = False
         if exists:
-            config = self.client.get_collection(collection_name).config.params.vectors
-            return isinstance(config, models.VectorParams) and (
-                config.size == embedding_size and config.distance == self.distance_method
-            )
-        return self.client.create_collection(
+            info = self.client.get_collection(collection_name)
+            config = info.config.params.vectors
+            if not isinstance(config, models.VectorParams) or config.size != embedding_size or config.distance != self.distance_method:
+                return False
+            if self.hybrid and "text" not in info.payload_schema:
+                self.prepare_hybrid(collection_name)
+            return True
+        created = self.client.create_collection(
             collection_name=collection_name,
             vectors_config=models.VectorParams(size=embedding_size, distance=self.distance_method),
         )
+        if created and self.hybrid:
+            self.prepare_hybrid(collection_name)
+        return created
+
+    def prepare_hybrid(self, collection_name: str):
+        if not self.url:
+            raise ValueError("BM25 requires server-backed Qdrant")
+        result = self.client.create_payload_index(
+            collection_name, field_name="text",
+            field_schema=models.TextIndexParams(type="text", tokenizer="multilingual", lowercase=True, scoring=True),
+            wait=True,
+        )
+        if result.status != models.UpdateStatus.COMPLETED:
+            raise RuntimeError("BM25 payload index was not acknowledged")
 
     def insert_one(self, collection_name, text, vector, metadata=None, record_id=None):
         ids = [record_id] if record_id is not None else None
@@ -87,93 +105,57 @@ class QdrantDBProvider(VectorDBInterface):
                 return False
         return True
 
-    def search_by_vector(self, collection_name: str, vector: list, limit: int = 5):
-
-        results = self.client.query_points(
-            collection_name=collection_name, query=vector, limit=limit, with_payload=True
-        ).points
-
-        if not results or len(results) == 0:
-            self.logger.warning(f"No results found for collection: {collection_name}")
-            return None
-        
-
+    def _query(self, collection_name, limit, **options):
+        try:
+            results = self.client.query_points(collection_name, limit=limit, with_payload=True, **options).points
+        except UnexpectedResponse as error:
+            if error.status_code != 404:
+                raise
+            return []
+        except ValueError:
+            if self.url or self.is_collection_existed(collection_name):
+                raise
+            return []
         return [
-            RetrievedDocumentSchema(**{
-                "text" : result.payload["text"],
-                "score" : result.score
-            })
-            for result in results
+            RetrievedDocumentSchema(
+                id=str(result.id), collection=collection_name, score=result.score,
+                text=result.payload["text"], metadata=result.payload.get("metadata"),
+            )
+            for result in results if result.payload and "text" in result.payload
         ]
 
-    def search_by_vector_multi_collection(self, collection_names: List[str], vector: list, limit: int = 5):
-        if not collection_names or len(collection_names) == 0:
-            return None
+    def search_by_vector(self, collection_name, vector, limit=5):
+        return self._query(collection_name, limit, query=vector)
 
-        all_results: List[RetrievedDocumentSchema] = []
+    def search_by_vector_multi_collection(self, collection_names, vector, limit=5):
+        groups = [self.search_by_vector(name, vector, limit) for name in collection_names]
+        return self._merge(groups, limit)
 
-        for collection_name in collection_names:
-            if not self.is_collection_existed(collection_name=collection_name):
-                self.logger.warning(f"Collection not found: {collection_name}")
-                continue
+    async def search_by_vector_async(self, collection_name, vector, limit=5):
+        return await asyncio.to_thread(self.search_by_vector, collection_name, vector, limit)
 
-            collection_results = self.search_by_vector(
-                collection_name=collection_name,
-                vector=vector,
-                limit=limit
-            )
+    async def search_by_vector_multi_collection_async(self, collection_names, vector, limit=5):
+        groups = await asyncio.gather(*(
+            self.search_by_vector_async(name, vector, limit) for name in collection_names
+        ))
+        return self._merge(groups, limit)
 
-            if collection_results:
-                all_results.extend(collection_results)
+    async def search_hybrid(self, collection_names, text, vector, limit):
+        depth = min(100, max(20, limit * 3))
+        prefetch = [
+            models.Prefetch(query=vector, limit=depth),
+            models.Prefetch(query=models.TextQuery(text=text), using="text", limit=depth),
+        ]
+        groups = await asyncio.gather(*(
+            asyncio.to_thread(self._query, name, limit, query=models.RrfQuery(rrf=models.Rrf(k=60)), prefetch=prefetch)
+            for name in collection_names
+        ))
+        return self._merge(groups, limit)
 
-        if len(all_results) == 0:
-            return None
-
-        all_results.sort(key=lambda item: item.score, reverse=True)
-        return all_results[:limit]
-
-    async def search_by_vector_async(self, collection_name: str, vector: list, limit: int = 5):
-        return await asyncio.to_thread(
-            self.search_by_vector,
-            collection_name,
-            vector,
-            limit
-        )
-
-    async def search_by_vector_multi_collection_async(self, collection_names: List[str], vector: list, limit: int = 5):
-        if not collection_names or len(collection_names) == 0:
-            return None
-
-        tasks = []
-
-        for collection_name in collection_names:
-            if not self.is_collection_existed(collection_name=collection_name):
-                self.logger.warning(f"Collection not found: {collection_name}")
-                continue
-
-            tasks.append(
-                self.search_by_vector_async(
-                    collection_name=collection_name,
-                    vector=vector,
-                    limit=limit
-                )
-            )
-
-        if len(tasks) == 0:
-            return None
-
-        results = await asyncio.gather(*tasks)
-
-        all_results: List[RetrievedDocumentSchema] = []
-        for collection_results in results:
-            if collection_results:
-                all_results.extend(collection_results)
-
-        if len(all_results) == 0:
-            return None
-
-        all_results.sort(key=lambda item: item.score, reverse=True)
-        return all_results[:limit]
+    @staticmethod
+    def _merge(groups, limit):
+        results = [result for group in groups for result in group]
+        return sorted(results, key=lambda item: (-item.score, item.collection, item.id))[:limit]
 
     def matching_written_vectors(self, collection_name, expected):
         try:

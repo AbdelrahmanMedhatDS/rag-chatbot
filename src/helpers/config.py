@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import List
+from typing import List, Literal
 
 class Settings(BaseSettings):
     
@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     GENERATION_DAFAULT_TEMPERATURE: float = None
     
     # vector db
+    RETRIEVAL_MODE: Literal["dense", "hybrid"] = "dense"
     QDRANT_URL: str | None = None
     QDRANT_API_KEY: str | None = None
     VECTOR_DB_BACKEND : str

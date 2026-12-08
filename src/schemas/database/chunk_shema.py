@@ -56,3 +56,6 @@ class ChunkSchema(BaseModel):
 class RetrievedDocumentSchema(BaseModel):
     score : float
     text : str
+    id: str | None = None
+    collection: str | None = None
+    metadata: dict | None = None

@@ -4,6 +4,7 @@ from .conversation_controller import ConversationController
 from schemas import ProjectSchema, ChunkSchema, ChatMessageSchema
 from stores.llm.LLMEnums import DocumentTypeEnum
 from helpers.collections import build_collection_name, get_system_collection_names
+import asyncio
 from typing import List
 import json
 
@@ -88,18 +89,19 @@ class NLPController(BaseController):
         collection_names = self.get_search_collection_names(project_id=project.project_id)
 
         # step2: get text embedding vector
-        vector = self.embedding_client.embed_text(text=text, 
-                                                 document_type=DocumentTypeEnum.QUERY.value)
+        limit = limit or 5
+        vector = await asyncio.to_thread(
+            self.embedding_client.embed_text, text, DocumentTypeEnum.QUERY.value
+        )
 
         if not vector or len(vector) == 0:
             return False
 
         # step3: do semantic search
-        results = await self.vectordb_client.search_by_vector_multi_collection_async(
-            collection_names=collection_names,
-            vector=vector,
-            limit=limit
-        )
+        if self.app_settings.RETRIEVAL_MODE == "hybrid":
+            results = await self.vectordb_client.search_hybrid(collection_names, text, vector, limit)
+        else:
+            results = await self.vectordb_client.search_by_vector_multi_collection_async(collection_names, vector, limit)
 
         if not results or len(results) == 0:
             return False

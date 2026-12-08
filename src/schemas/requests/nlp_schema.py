@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any, Union
 
 class PushRequest(BaseModel):
@@ -7,7 +7,7 @@ class PushRequest(BaseModel):
 
 class SearchRequest(BaseModel):
     text: str
-    limit: Optional[int] = 5
+    limit: Optional[int] = Field(default=5, ge=1, le=50)
     conversation_id: Optional[str] = None
     user_id: Optional[str] = None
     use_memory: Optional[bool] = True
