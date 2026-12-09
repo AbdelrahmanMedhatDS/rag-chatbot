@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     GENERATION_DAFAULT_TEMPERATURE: float = None
     
     # vector db
+    RERANKER_MODE: Literal["none", "legal_reference", "cohere"] = "none"
+    RERANKER_MODEL: str = "rerank-v3.5"
     RETRIEVAL_MODE: Literal["dense", "hybrid"] = "dense"
     QDRANT_URL: str | None = None
     QDRANT_API_KEY: str | None = None

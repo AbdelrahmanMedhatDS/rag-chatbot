@@ -1,9 +1,11 @@
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from motor.motor_asyncio import AsyncIOMotorClient
 
+from controllers.reranking import Reranker
 from helpers.config import get_settings
 from jobs.api import jobs_router
 from routes import base_router, conversation_router, data_router, nlp_router, vectors_router
@@ -37,6 +39,10 @@ async def lifespan(app: FastAPI):
         if settings.EMBEDDING_ENABLED:
             app.embedding_client = llms.create(settings.EMBEDDING_BACKEND)
             app.embedding_client.set_embedding_model(settings.EMBEDDING_MODEL_ID, settings.EMBEDDING_MODEL_SIZE)
+        http = await resources.enter_async_context(httpx.AsyncClient(timeout=8.0))
+        if settings.RERANKER_MODE == "cohere" and not settings.COHERE_API_KEY:
+            raise ValueError("COHERE_API_KEY is required for Cohere reranking")
+        app.reranker = Reranker(settings.RERANKER_MODE, settings.RERANKER_MODEL, settings.COHERE_API_KEY, http)
         app.template_parser = TemplateParser(
             language=settings.PRIMARY_LANGUAGE, default_language=settings.DEFAULT_LANGUAGE
         )

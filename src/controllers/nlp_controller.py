@@ -11,13 +11,14 @@ import json
 class NLPController(BaseController):
 
     def __init__(self, vectordb_client, generation_client, 
-                 embedding_client, template_parser:TemplateParser):
+                 embedding_client, template_parser: TemplateParser, reranker=None):
         super().__init__()
 
         self.vectordb_client = vectordb_client
         self.generation_client = generation_client
         self.embedding_client = embedding_client
         self.template_parser = template_parser
+        self.reranker = reranker
         self.conversation_controller = ConversationController(
             generation_client=generation_client,
             template_parser=template_parser
@@ -98,15 +99,18 @@ class NLPController(BaseController):
             return False
 
         # step3: do semantic search
+        candidate_limit = min(50, max(12, limit)) if self.reranker and self.reranker.mode != "none" else limit
         if self.app_settings.RETRIEVAL_MODE == "hybrid":
-            results = await self.vectordb_client.search_hybrid(collection_names, text, vector, limit)
+            results = await self.vectordb_client.search_hybrid(collection_names, text, vector, candidate_limit)
         else:
-            results = await self.vectordb_client.search_by_vector_multi_collection_async(collection_names, vector, limit)
+            results = await self.vectordb_client.search_by_vector_multi_collection_async(collection_names, vector, candidate_limit)
 
         if not results or len(results) == 0:
             return False
 
-        return results
+        if self.reranker:
+            results = await self.reranker.rank(text, results)
+        return results[:limit]
 
     async def answer_rag_question(self, project: ProjectSchema, query: str, limit: int = 5,
                                   chat_history: list = None, conversation_model: object = None,
