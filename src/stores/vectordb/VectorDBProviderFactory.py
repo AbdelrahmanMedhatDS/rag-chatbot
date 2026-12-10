@@ -22,4 +22,10 @@ class VectorDBProviderFactory:
                 api_key=self.config.QDRANT_API_KEY,
                 hybrid=self.config.RETRIEVAL_MODE == "hybrid",
             )
+        if self.config.RETRIEVAL_MODE == "hybrid":
+            raise ValueError("Hybrid retrieval requires server-backed Qdrant")
+        if provider == VectorDBEnums.PGVECTOR.value:
+            from .providers.PgVectorDBProvider import PgVectorDBProvider
+
+            return PgVectorDBProvider(self.config.PGVECTOR_DSN, self.config.VECTOR_DB_DISTANCE_METHOD or "cosine")
         raise ValueError(f"Unsupported vector database backend: {provider}")

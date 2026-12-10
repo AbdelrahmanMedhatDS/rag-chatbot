@@ -1,3 +1,4 @@
+import asyncio
 from abc import ABC, abstractmethod
 from typing import List, Optional, Any
 from schemas import RetrievedDocumentSchema
@@ -54,13 +55,11 @@ class VectorDBInterface(ABC):
     def search_by_vector_multi_collection(self, collection_names: List[str], vector: list, limit: int) -> List[RetrievedDocumentSchema]:
         pass
 
-    @abstractmethod
     async def search_by_vector_async(self, collection_name: str, vector: list, limit: int) -> List[RetrievedDocumentSchema]:
-        pass
+        return await asyncio.to_thread(self.search_by_vector, collection_name, vector, limit)
 
-    @abstractmethod
     async def search_by_vector_multi_collection_async(self, collection_names: List[str], vector: list, limit: int) -> List[RetrievedDocumentSchema]:
-        pass
+        return await asyncio.to_thread(self.search_by_vector_multi_collection, collection_names, vector, limit)
 
     @abstractmethod
     def scroll_collection(

@@ -14,6 +14,7 @@ openai==2.20.0
 cohere==4.57.0
 qdrant-client==1.20.0
 temporalio==1.38.0
+psycopg[binary,pool]==3.3.10
 # pyngrok@latest
 
 # Monitoring and metrics
