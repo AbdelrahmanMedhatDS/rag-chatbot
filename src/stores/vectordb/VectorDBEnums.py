@@ -3,6 +3,7 @@ from enum import Enum
 class VectorDBEnums(Enum):
     QDRANT = "QDRANT"
     PGVECTOR = "PGVECTOR"
+    PINECONE = "PINECONE"
 
 class DistanceMethodEnums(Enum):
     COSINE = "cosine"

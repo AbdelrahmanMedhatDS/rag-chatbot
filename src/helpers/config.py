@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     RERANKER_MODE: Literal["none", "legal_reference", "cohere"] = "none"
     RERANKER_MODEL: str = "rerank-v3.5"
     RETRIEVAL_MODE: Literal["dense", "hybrid"] = "dense"
+    PINECONE_INDEX: str | None = None
+    PINECONE_API_KEY: str | None = None
     PGVECTOR_DSN: str | None = None
     QDRANT_URL: str | None = None
     QDRANT_API_KEY: str | None = None

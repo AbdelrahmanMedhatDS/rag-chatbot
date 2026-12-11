@@ -28,4 +28,11 @@ class VectorDBProviderFactory:
             from .providers.PgVectorDBProvider import PgVectorDBProvider
 
             return PgVectorDBProvider(self.config.PGVECTOR_DSN, self.config.VECTOR_DB_DISTANCE_METHOD or "cosine")
+        if provider == VectorDBEnums.PINECONE.value:
+            from .providers.PineconeDBProvider import PineconeDBProvider
+
+            return PineconeDBProvider(
+                self.config.PINECONE_INDEX, self.config.PINECONE_API_KEY,
+                self.config.VECTOR_DB_DISTANCE_METHOD or "cosine",
+            )
         raise ValueError(f"Unsupported vector database backend: {provider}")
