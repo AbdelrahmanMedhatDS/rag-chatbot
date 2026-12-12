@@ -1,4 +1,5 @@
 from ..LLMInterface import LLMInterface
+from ..usage import record_usage
 from ..LLMEnums import CoHereEnums, DocumentTypeEnum
 import cohere # type: ignore
 import logging
@@ -67,6 +68,8 @@ class CoHereProvider(LLMInterface):
             self.logger.error("Error while generating text with CoHere")
             return None
         
+        units = getattr(getattr(response, "meta", None), "billed_units", None)
+        record_usage("generation", self.generation_model_id, getattr(units, "input_tokens", None), getattr(units, "output_tokens", None))
         return response.text
     
     def embed_text(self, text: str, document_type: str = None):
@@ -97,6 +100,8 @@ class CoHereProvider(LLMInterface):
                 self.logger.error("Empty embeddings returned from CoHere")
                 return None
                 
+            units = getattr(getattr(response, "meta", None), "billed_units", None)
+            record_usage("embedding", self.embedding_model_id, getattr(units, "input_tokens", None))
             return float_embeddings[0]
 
         except (AttributeError, TypeError) as e:

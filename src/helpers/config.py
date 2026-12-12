@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     COHERE_API_KEY: str = None
 
     GENERATION_MODEL_ID: str = None
+    SMALL_GENERATION_MODEL_ID: str | None = None
+    LLM_TOKEN_PRICES: dict[str, tuple[float, float]] = {}
     EMBEDDING_MODEL_ID: str = None
     EMBEDDING_MODEL_SIZE: int = None
     INPUT_DAFAULT_MAX_CHARACTERS: int = None

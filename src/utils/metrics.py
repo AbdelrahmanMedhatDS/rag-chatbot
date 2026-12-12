@@ -10,14 +10,14 @@ REQUEST_LATENCY = Histogram('http_request_duration_seconds', 'HTTP Request Laten
 class PrometheusMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
 
-        start_time = time.time()
+        start_time = time.perf_counter()
 
         # Process the request
         response = await call_next(request)
 
         # Record metrics after request is processed
-        duration = time.time() - start_time
-        endpoint = request.url.path
+        duration = time.perf_counter() - start_time
+        endpoint = getattr(request.scope.get("route"), "path", "unmatched")
 
         REQUEST_LATENCY.labels(method=request.method, endpoint=endpoint).observe(duration)
         REQUEST_COUNT.labels(method=request.method, endpoint=endpoint, status=response.status_code).inc()

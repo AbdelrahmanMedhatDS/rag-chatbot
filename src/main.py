@@ -32,10 +32,14 @@ async def lifespan(app: FastAPI):
 
         llms = LLMProviderFactory(settings)
         app.generation_client = None
+        app.small_generation_client = None
         app.embedding_client = None
         if settings.GENERATION_ENABLED:
             app.generation_client = llms.create(settings.GENERATION_BACKEND)
             app.generation_client.set_generation_model(settings.GENERATION_MODEL_ID)
+            if settings.SMALL_GENERATION_MODEL_ID:
+                app.small_generation_client = llms.create(settings.GENERATION_BACKEND)
+                app.small_generation_client.set_generation_model(settings.SMALL_GENERATION_MODEL_ID)
         if settings.EMBEDDING_ENABLED:
             app.embedding_client = llms.create(settings.EMBEDDING_BACKEND)
             app.embedding_client.set_embedding_model(settings.EMBEDDING_MODEL_ID, settings.EMBEDDING_MODEL_SIZE)

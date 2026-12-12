@@ -5,6 +5,7 @@ from models import ProjectModel
 from models import ChunkModel
 from models import ConversationModel
 from controllers import NLPController
+from stores.llm.usage import collect_usage, summarize_usage
 from enums import ResponseSignal
 from helpers.collections import is_reserved_project_id, allow_reserved_writes, get_system_reserved_project_ids
 
@@ -229,7 +230,8 @@ async def answer_index(request: Request, project_id: str, search_request: Search
             vectordb_client=request.app.vectordb_client,
             generation_client=request.app.generation_client,
             embedding_client=request.app.embedding_client,
-            template_parser=request.app.template_parser, reranker=request.app.reranker
+            template_parser=request.app.template_parser, reranker=request.app.reranker,
+            small_generation_client=request.app.small_generation_client,
         )
 
         conversation_model = None
@@ -238,7 +240,8 @@ async def answer_index(request: Request, project_id: str, search_request: Search
                 db_client=request.app.db_client
             )
 
-        answer, full_prompt, chat_history, conversation = await nlp_controller.answer_rag_question(
+        with collect_usage() as model_calls:
+            answer, full_prompt, chat_history, conversation, details = await nlp_controller.answer_rag_question(
             project=project,
             query= search_request.text,
             limit= search_request.limit,
@@ -279,6 +282,8 @@ async def answer_index(request: Request, project_id: str, search_request: Search
         response_payload = {
             "signal": ResponseSignal.RAG_ANSWER_SUCCESS.value,
             "answer": answer,
+            **details,
+            "usage": summarize_usage(model_calls, nlp_controller.app_settings.LLM_TOKEN_PRICES),
             "full_prompt": full_prompt,
             "chat_history": chat_history,
         }

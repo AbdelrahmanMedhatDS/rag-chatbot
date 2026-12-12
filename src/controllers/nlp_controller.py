@@ -1,5 +1,7 @@
 from stores.llm.templates.template_parser import TemplateParser
 from .base_controller import BaseController
+from helpers.legal_text import article_references, normalize_digits
+from stores.llm.usage import select_model
 from .conversation_controller import ConversationController
 from schemas import ProjectSchema, ChunkSchema, ChatMessageSchema
 from stores.llm.LLMEnums import DocumentTypeEnum
@@ -11,7 +13,7 @@ import json
 class NLPController(BaseController):
 
     def __init__(self, vectordb_client, generation_client, 
-                 embedding_client, template_parser: TemplateParser, reranker=None):
+                 embedding_client, template_parser: TemplateParser, reranker=None, small_generation_client=None):
         super().__init__()
 
         self.vectordb_client = vectordb_client
@@ -19,6 +21,7 @@ class NLPController(BaseController):
         self.embedding_client = embedding_client
         self.template_parser = template_parser
         self.reranker = reranker
+        self.small_generation_client = small_generation_client
         self.conversation_controller = ConversationController(
             generation_client=generation_client,
             template_parser=template_parser
@@ -152,7 +155,7 @@ class NLPController(BaseController):
 
         query_for_retrieval = query
         if enable_query_rewrite and rewrite_history:
-            rewritten_query = self.conversation_controller.rewrite_query(query=query, history_messages=rewrite_history)
+            rewritten_query = await asyncio.to_thread(self.conversation_controller.rewrite_query, query, rewrite_history)
             if rewritten_query:
                 query_for_retrieval = rewritten_query
 
@@ -165,7 +168,7 @@ class NLPController(BaseController):
 
         # validation
         if not retrieved_documents or len(retrieved_documents) == 0:
-            return answer, full_prompt, final_chat_history, conversation
+            return answer, full_prompt, final_chat_history, conversation, {}
 
         # step2: construct the LLM Prompt
         system_prompt = self.template_parser.get(
@@ -221,13 +224,15 @@ class NLPController(BaseController):
         history_for_llm = list(final_chat_history) if final_chat_history else []
 
         # step4: Retrieve the Answer
-        answer = self.generation_client.generate_text(
-            prompt=full_prompt,
-            chat_history=history_for_llm
-        )
+        generator = select_model(self.generation_client, self.small_generation_client, query, retrieved_documents, canonical_history)
+        answer = await asyncio.to_thread(generator.generate_text, full_prompt, history_for_llm)
+        if not answer and generator is not self.generation_client:
+            generator = self.generation_client
+            answer = await asyncio.to_thread(generator.generate_text, full_prompt, history_for_llm)
+        answer_details = {"model": generator.generation_model_id, "sources": [doc.model_dump(exclude_none=True) for doc in retrieved_documents]}
 
         if not answer:
-            return answer, full_prompt, history_for_llm, conversation
+            return answer, full_prompt, history_for_llm, conversation, answer_details
 
         if memory_enabled:
             messages_to_append: List[ChatMessageSchema] = []
@@ -249,4 +254,4 @@ class NLPController(BaseController):
                 messages=messages_to_append
             )
 
-        return answer, full_prompt, history_for_llm, conversation
+        return answer, full_prompt, history_for_llm, conversation, answer_details

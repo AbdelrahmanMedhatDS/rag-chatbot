@@ -1,4 +1,5 @@
 from ..LLMInterface import LLMInterface
+from ..usage import record_usage
 from ..LLMEnums import OpenAIEnums
 from openai import OpenAI # type: ignore
 import logging
@@ -72,6 +73,8 @@ class OpenAIProvider(LLMInterface):
             self.logger.error("Error while generating text with OpenAI")
             return None
 
+        usage = response.usage
+        record_usage("generation", self.generation_model_id, getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None))
         return response.choices[0].message.content
 
 
@@ -94,6 +97,7 @@ class OpenAIProvider(LLMInterface):
             self.logger.error("Error while embedding text with OpenAI")
             return None
 
+        record_usage("embedding", self.embedding_model_id, getattr(response.usage, "prompt_tokens", None))
         return response.data[0].embedding
 
     def embed_texts(self, texts: list, document_type: str = None,
