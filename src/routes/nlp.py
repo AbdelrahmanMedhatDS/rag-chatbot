@@ -231,7 +231,7 @@ async def answer_index(request: Request, project_id: str, search_request: Search
             generation_client=request.app.generation_client,
             embedding_client=request.app.embedding_client,
             template_parser=request.app.template_parser, reranker=request.app.reranker,
-            small_generation_client=request.app.small_generation_client,
+            small_generation_client=request.app.small_generation_client, cache=request.app.semantic_cache,
         )
 
         conversation_model = None

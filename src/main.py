@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from controllers.reranking import Reranker
+from controllers.semantic_cache import SemanticCache
 from helpers.config import get_settings
 from jobs.api import jobs_router
 from routes import base_router, conversation_router, data_router, nlp_router, vectors_router
@@ -46,6 +47,7 @@ async def lifespan(app: FastAPI):
         http = await resources.enter_async_context(httpx.AsyncClient(timeout=8.0))
         if settings.RERANKER_MODE == "cohere" and not settings.COHERE_API_KEY:
             raise ValueError("COHERE_API_KEY is required for Cohere reranking")
+        app.semantic_cache = SemanticCache() if settings.SEMANTIC_CACHE_ENABLED else None
         app.reranker = Reranker(settings.RERANKER_MODE, settings.RERANKER_MODEL, settings.COHERE_API_KEY, http)
         app.template_parser = TemplateParser(
             language=settings.PRIMARY_LANGUAGE, default_language=settings.DEFAULT_LANGUAGE

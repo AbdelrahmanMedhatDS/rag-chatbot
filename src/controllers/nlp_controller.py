@@ -13,7 +13,7 @@ import json
 class NLPController(BaseController):
 
     def __init__(self, vectordb_client, generation_client, 
-                 embedding_client, template_parser: TemplateParser, reranker=None, small_generation_client=None):
+                 embedding_client, template_parser: TemplateParser, reranker=None, small_generation_client=None, cache=None):
         super().__init__()
 
         self.vectordb_client = vectordb_client
@@ -22,6 +22,7 @@ class NLPController(BaseController):
         self.template_parser = template_parser
         self.reranker = reranker
         self.small_generation_client = small_generation_client
+        self.cache = cache
         self.conversation_controller = ConversationController(
             generation_client=generation_client,
             template_parser=template_parser
@@ -87,16 +88,18 @@ class NLPController(BaseController):
             record_ids=chunks_ids,
         )
 
-    async def search_vector_db_collection(self, project: ProjectSchema, text: str, limit: int = 5):
+    async def embed_query(self, text):
+        return await asyncio.to_thread(self.embedding_client.embed_text, text, DocumentTypeEnum.QUERY.value)
+
+    async def search_vector_db_collection(self, project: ProjectSchema, text: str, limit: int = 5, vector=None):
 
         # step1: get collection name
         collection_names = self.get_search_collection_names(project_id=project.project_id)
 
         # step2: get text embedding vector
         limit = limit or 5
-        vector = await asyncio.to_thread(
-            self.embedding_client.embed_text, text, DocumentTypeEnum.QUERY.value
-        )
+        if vector is None:
+            vector = await self.embed_query(text)
 
         if not vector or len(vector) == 0:
             return False
@@ -160,9 +163,11 @@ class NLPController(BaseController):
                 query_for_retrieval = rewritten_query
 
         # step1: retrieve related documents
+        query_vector = await self.embed_query(query_for_retrieval)
         retrieved_documents = await self.search_vector_db_collection(
             project=project,
             text=query_for_retrieval,
+            vector=query_vector or [],
             limit=limit
         )
 
@@ -225,11 +230,21 @@ class NLPController(BaseController):
 
         # step4: Retrieve the Answer
         generator = select_model(self.generation_client, self.small_generation_client, query, retrieved_documents, canonical_history)
-        answer = await asyncio.to_thread(generator.generate_text, full_prompt, history_for_llm)
+        scope = None
+        sources = [doc.model_dump(exclude_none=True) for doc in retrieved_documents]
+        if self.cache and not memory_enabled and not canonical_history and query_vector:
+            policy = (system_prompt, self.app_settings.EMBEDDING_MODEL_ID, self.app_settings.PRIMARY_LANGUAGE)
+            scope = self.cache.scope(project.project_id, generator.generation_model_id, query, sources, policy)
+        answer = self.cache.get(scope, query_vector) if scope is not None else None
+        cache_hit = answer is not None
+        if not cache_hit:
+            answer = await asyncio.to_thread(generator.generate_text, full_prompt, history_for_llm)
+            if answer and scope is not None:
+                self.cache.put(scope, query_vector, answer)
         if not answer and generator is not self.generation_client:
             generator = self.generation_client
             answer = await asyncio.to_thread(generator.generate_text, full_prompt, history_for_llm)
-        answer_details = {"model": generator.generation_model_id, "sources": [doc.model_dump(exclude_none=True) for doc in retrieved_documents]}
+        answer_details = {"model": generator.generation_model_id, "sources": sources, "cache_hit": cache_hit}
 
         if not answer:
             return answer, full_prompt, history_for_llm, conversation, answer_details
