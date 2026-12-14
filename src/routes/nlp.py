@@ -232,6 +232,7 @@ async def answer_index(request: Request, project_id: str, search_request: Search
             embedding_client=request.app.embedding_client,
             template_parser=request.app.template_parser, reranker=request.app.reranker,
             small_generation_client=request.app.small_generation_client, cache=request.app.semantic_cache,
+            web_search=request.app.web_search,
         )
 
         conversation_model = None
@@ -250,7 +251,8 @@ async def answer_index(request: Request, project_id: str, search_request: Search
             conversation_id=search_request.conversation_id,
             user_id=search_request.user_id,
             use_memory=search_request.use_memory,
-            enable_query_rewrite=search_request.enable_query_rewrite
+            enable_query_rewrite=search_request.enable_query_rewrite,
+            allow_web_search=search_request.allow_web_search
         )
 
         if not answer:

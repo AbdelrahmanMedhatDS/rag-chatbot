@@ -11,6 +11,7 @@ class SearchRequest(BaseModel):
     conversation_id: Optional[str] = None
     user_id: Optional[str] = None
     use_memory: Optional[bool] = True
+    allow_web_search: bool = False
     enable_query_rewrite: Optional[bool] = True
     chat_history: Optional[List[Dict[str, Any]]] = None  # Client can send previous chat history
 

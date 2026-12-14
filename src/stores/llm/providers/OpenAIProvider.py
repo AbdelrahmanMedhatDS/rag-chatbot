@@ -78,6 +78,21 @@ class OpenAIProvider(LLMInterface):
         return response.choices[0].message.content
 
 
+    def request_web_search(self, query: str) -> bool:
+        response = self.client.chat.completions.create(
+            model=self.generation_model_id,
+            messages=[
+                {"role": "system", "content": "Select the web_search tool only if trustworthy external sources are useful for this question."},
+                {"role": "user", "content": query[:400]},
+            ],
+            tools=[{"type": "function", "function": {"name": "web_search", "description": "Search approved official sources", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}}],
+            parallel_tool_calls=False,
+        )
+        usage = response.usage
+        record_usage("generation", self.generation_model_id, getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None))
+        calls = response.choices[0].message.tool_calls if response.choices else []
+        return bool(calls and len(calls) == 1 and calls[0].type == "function" and calls[0].function.name == "web_search")
+
     def embed_text(self, text: str, document_type: str = None):
         
         if not self.client:
