@@ -10,9 +10,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose -f docker/compose.reviewer.yml up --build -d
+      - run: docker compose -f docker/compose.reviewer.yml --profile provider-tests up --build --wait
       - run: curl --fail --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:5000/api/v1/
+      - run: docker compose -f docker/compose.reviewer.yml exec -T api python - < tests/reviewer.py
       - if: failure()
-        run: docker compose -f docker/compose.reviewer.yml logs
+        run: docker compose -f docker/compose.reviewer.yml --profile provider-tests logs
       - if: always()
-        run: docker compose -f docker/compose.reviewer.yml down -v
+        run: docker compose -f docker/compose.reviewer.yml --profile provider-tests down -v
