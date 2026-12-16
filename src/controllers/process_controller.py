@@ -9,7 +9,7 @@ from langchain_community.document_loaders import TextLoader # type: ignore
 import pymupdf
 from langchain_core.documents import Document # type: ignore
 from enums import ProcessingEnum
-from helpers.legal_text import ARTICLE_HEADING, normalize_digits
+from helpers.legal_text import ARTICLE_HEADING, article_key
 from helpers.ocr_sidecar import reviewed_pages
 from langchain_text_splitters import RecursiveCharacterTextSplitter # type: ignore
 
@@ -225,7 +225,7 @@ class ProcessController(BaseController):
                     if article is not None:
                         metadata["article"] = article
                     segments.append(Document(page_content=text[start:match.start()], metadata=metadata))
-                article = normalize_digits(match.group(1))
+                article = article_key(match)
                 start = match.start()
             if text[start:].strip():
                 metadata = {**document.metadata}

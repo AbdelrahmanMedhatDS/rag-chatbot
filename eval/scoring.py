@@ -12,7 +12,7 @@ def evidence_id(source):
 
 def score_evidence(answer, sources, expected):
     relevant = set(expected)
-    retrieved = [evidence_id(source) for source in sources]
+    retrieved = [evidence_id(source) for source in sources[:5]]
     hits = [rank for rank, identifier in enumerate(retrieved, 1) if identifier in relevant]
     by_number = {source["citation_number"]: evidence_id(source) for source in sources}
     citations = {int(match[1]) for match in CITATION.finditer(answer)}

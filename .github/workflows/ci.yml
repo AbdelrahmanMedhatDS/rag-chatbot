@@ -5,6 +5,17 @@ on:
 permissions:
   contents: read
 jobs:
+  benchmark-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m eval.dataset
+      - run: python -m unittest discover -s tests -p test_eval_scoring.py
+      - run: python -m unittest discover -s tests -p test_ocr_sidecar.py
+
   reviewer:
     runs-on: ubuntu-latest
     timeout-minutes: 20

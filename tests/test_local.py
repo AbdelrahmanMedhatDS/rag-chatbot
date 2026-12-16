@@ -43,6 +43,23 @@ class LocalChecks(unittest.TestCase):
         documents = ProcessController.split_articles([page, following])
         self.assertEqual([document.metadata["article"] for document in documents], ["31", "31", "32"])
 
+    def test_reviewed_aviation_scan_and_canonical_evidence(self):
+        from helpers.config import Settings
+
+        controller = ProcessController.__new__(ProcessController)
+        controller.app_settings = Settings(_env_file="tests/local.env", OCR_ENABLED=True, OCR_MIN_NATIVE_CHARS=0)
+        scan, = Path("src/assets/agent-ocr-layer").glob("the-input-ecaa_*.pdf")
+        pages = controller.load_pdf(str(scan))
+        self.assertEqual([page.metadata["source_pages"] for page in pages], [[11], [12], [23]])
+        self.assertTrue(all(page.metadata["extraction"] == "ocr_sidecar" for page in pages))
+        self.assertTrue(pages[-1].page_content.startswith("مادة ٦٦"))
+
+        passages = controller.load_jsonl_documents("eval/datasets/egyptian_law_v1/passages.jsonl")
+        chunks = controller.process_file_content(passages, chunk_size=1500, overlap_size=100, strategy="legal_article")
+        keys = {chunk.metadata["evidence_id"] for chunk in chunks}
+        self.assertEqual(keys, {doc.metadata["evidence_id"] for doc in passages})
+        self.assertIn("eg-aviation-28-1981:20-bis", keys)
+
     def test_semantic_cache_isolation_and_reranking(self):
         cache = SemanticCache(capacity=2)
         scope = cache.scope("first", "model", "Article 17 applies before 2025", ["evidence"], "policy")

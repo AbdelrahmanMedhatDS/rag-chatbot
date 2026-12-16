@@ -137,12 +137,23 @@ def report(args, judge_model, rows):
                     "citation_precision", "citation_recall", "abstention_correct", "faithfulness", "context_recall")
     }
     summaries["mrr"] = summaries.pop("reciprocal_rank")
+    summaries["unsupported_abstention_rate"] = mean([
+        row.get("abstention_correct") for row in rows if row["expected_outcome"] == "abstain"
+    ])
+    judged = [row["judge"] for row in rows if "judge" in row]
+    rubric = {key: mean([item[key] for item in judged]) for key in ("correct", "grounded", "cites_evidence")}
+    scored_counts = {
+        name: sum(row.get(name) is not None for row in rows)
+        for name in ("faithfulness", "context_recall", "citation_recall", "abstention_correct")
+    }
     return {
         "status": "incomplete" if any(row["errors"] for row in rows) else "complete",
         "dataset": DEFAULT_DATASET.name, "split": args.split, "profile": args.profile,
         "corpus_sha256": fingerprint(DEFAULT_DATASET / "passages.jsonl"),
         "cases_sha256": fingerprint(DEFAULT_DATASET / f"{args.split}.jsonl"),
         "judge_model": judge_model, "cases": rows,
+        "coverage": {"total_cases": len(rows), "api_results": len(completed), "judged_cases": len(judged), **scored_counts},
+        "rubric_pass_rates": rubric,
         "p50_seconds": percentile(latencies, .5), "p95_seconds": percentile(latencies, .95),
         "estimated_cost_per_query_usd": cost,
         "estimated_monthly_llm_cost_usd": cost * args.monthly_requests
