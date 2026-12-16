@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+from pathlib import Path
 from typing import List, Tuple
 from .base_controller import BaseController
 from .project_controller import ProjectController
@@ -9,6 +10,7 @@ import pymupdf
 from langchain_core.documents import Document # type: ignore
 from enums import ProcessingEnum
 from helpers.legal_text import ARTICLE_HEADING, normalize_digits
+from helpers.ocr_sidecar import reviewed_pages
 from langchain_text_splitters import RecursiveCharacterTextSplitter # type: ignore
 
 class ProcessController(BaseController):
@@ -39,7 +41,14 @@ class ProcessController(BaseController):
         with pymupdf.open(file_path) as pdf:
             if pdf.needs_pass:
                 raise ValueError("Encrypted PDF")
+            source, approved = reviewed_pages(Path(file_path), len(pdf)) if settings.OCR_ENABLED else ({}, {})
             for page in pdf:
+                if page.number in approved:
+                    pages.append(Document(page_content=approved[page.number], metadata={
+                        **source, "source": os.path.basename(file_path), "page": page.number,
+                        "source_pages": [page.number + 1], "extraction": "ocr_sidecar",
+                    }))
+                    continue
                 text = page.get_text(sort=True).strip()
                 extraction = "native"
                 if settings.OCR_ENABLED and len(text) < settings.OCR_MIN_NATIVE_CHARS and page.get_image_info():
