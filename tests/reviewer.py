@@ -14,7 +14,7 @@ def scanned_pdf():
         page.insert_text((50, 80), "Article 17 Notice period is thirty days.", fontsize=22)
         target = scanned.new_page()
         target.insert_image(target.rect, pixmap=page.get_pixmap(dpi=180))
-        return scanned.tobytes()
+        return scanned.tobytes(deflate=True)
 
 
 def wait_for_job(client, url):
@@ -39,7 +39,8 @@ def test_http():
             ("legal.jsonl", b'{"legal_basis":"Article 17 requires written notice."}', "application/x-ndjson"),
         ]:
             uploaded = client.post(f"/api/v1/data/upload/{project}", files={"file": (filename, value, mime)})
-            file_id = uploaded.raise_for_status().json()["file_id"]
+            assert uploaded.is_success, f"{filename}: HTTP {uploaded.status_code} {uploaded.text}"
+            file_id = uploaded.json()["file_id"]
             endpoint = f"/api/v1/data/process/{project}/jobs"
             headers = {"Idempotency-Key": filename}
             body = {"file_id": file_id, "chunk_strategy": "legal_article"}
