@@ -119,6 +119,13 @@ class NLPController(BaseController):
             results = await self.reranker.rank(text, results)
         return results[:limit]
 
+    @staticmethod
+    def document_source_label(document):
+        metadata = document.metadata or {}
+        title = metadata.get("source_title") or metadata.get("title") or document.collection or ""
+        parts = [str(value) for value in (title, metadata.get("evidence_id") or metadata.get("article")) if value]
+        return " ".join(" | ".join(parts).split())[:200]
+
     async def answer_rag_question(self, project: ProjectSchema, query: str, limit: int = 5,
                                   chat_history: list = None, conversation_model: object = None,
                                   conversation_id: str = None, user_id: str = None,
@@ -165,10 +172,12 @@ class NLPController(BaseController):
 
         # step1: retrieve related documents
         query_vector = await self.embed_query(query_for_retrieval)
+        if not query_vector:
+            return answer, full_prompt, final_chat_history, conversation, {"reason": "embedding_unavailable"}
         retrieved_documents = await self.search_vector_db_collection(
             project=project,
             text=query_for_retrieval,
-            vector=query_vector or [],
+            vector=query_vector,
             limit=limit
         )
 
@@ -179,7 +188,7 @@ class NLPController(BaseController):
 
         # validation
         if not retrieved_documents or len(retrieved_documents) == 0:
-            return answer, full_prompt, final_chat_history, conversation, {}
+            return answer, full_prompt, final_chat_history, conversation, {"reason": "no_evidence"}
 
         # step2: construct the LLM Prompt
         system_prompt = self.template_parser.get(
@@ -199,6 +208,7 @@ class NLPController(BaseController):
                 vars={
                     "doc_num": indx + 1,
                     "chunk_text": doc.text,
+                    "source_label": self.document_source_label(doc),
                 }
             )
             for indx, doc in enumerate(retrieved_documents)
@@ -239,7 +249,10 @@ class NLPController(BaseController):
         # step4: Retrieve the Answer
         generator = select_model(self.generation_client, self.small_generation_client, query, retrieved_documents, canonical_history)
         scope = None
-        sources = [doc.model_dump(exclude_none=True) for doc in retrieved_documents]
+        sources = [
+            {**doc.model_dump(exclude_none=True), "citation_number": number}
+            for number, doc in enumerate(retrieved_documents, 1)
+        ]
         if self.cache and not allow_web_search and not memory_enabled and not canonical_history and query_vector:
             policy = (system_prompt, self.app_settings.EMBEDDING_MODEL_ID, self.app_settings.PRIMARY_LANGUAGE)
             scope = self.cache.scope(project.project_id, generator.generation_model_id, query, sources, policy)
@@ -255,7 +268,7 @@ class NLPController(BaseController):
         answer_details = {"model": generator.generation_model_id, "sources": sources, "cache_hit": cache_hit}
 
         if not answer:
-            return answer, full_prompt, history_for_llm, conversation, answer_details
+            return answer, full_prompt, history_for_llm, conversation, {**answer_details, "reason": "generation_unavailable"}
 
         if memory_enabled:
             messages_to_append: List[ChatMessageSchema] = []

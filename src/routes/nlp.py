@@ -259,7 +259,10 @@ async def answer_index(request: Request, project_id: str, search_request: Search
             return JSONResponse(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     content={
-                        "signal": ResponseSignal.RAG_ANSWER_ERROR.value
+                        "signal": ResponseSignal.RAG_ANSWER_ERROR.value,
+                        "reason": details.get("reason"),
+                        "sources": details.get("sources", []),
+                        "usage": summarize_usage(model_calls, nlp_controller.app_settings.LLM_TOKEN_PRICES),
                     }
                 )
 
