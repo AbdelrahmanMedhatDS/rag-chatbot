@@ -55,8 +55,10 @@ sudo docker compose up  -f <file_name> -d
 
 **run it inside the src dir.**
 ```bash
-uvicorn main:app --reload --host 0.0.0.0 --port 5000
+uvicorn main:app --reload --host 127.0.0.1 --port 5000
 ```
+
+The API is configured for local use. Put authentication and project-level authorization in place before exposing it to other users. A fresh checkout starts with an empty vector store. Use the bundled legal sources to build a local index or follow the [benchmark setup](eval/README.md).
 ## API Documentation
 
 ### API Endpoints Overview

@@ -1,16 +1,5 @@
-files/*
+files/**
 !files/1/
-!files/2/
+!files/1/0h3sqgi7m9tu_القانونالمدنيالمصري.pdf
 
-database/*
-!database/qdrant_db/
-database/qdrant_db/*
-!database/qdrant_db/.lock
-!database/qdrant_db/meta.json
-!database/qdrant_db/collection/
-database/qdrant_db/collection/*
-!database/qdrant_db/collection/collection_1/
-!database/qdrant_db/collection/collection_2/
-!database/qdrant_db/collection/collection_3/
-!database/qdrant_db/collection/collection_4/
-!database/qdrant_db/collection/collection_5/
+database/

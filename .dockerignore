@@ -1,6 +1,9 @@
-.git
-.venv
-.rag-runtime
-**/__pycache__
-**/.env
-docker/env/.env*
+*
+!requirements.txt
+!src/
+!src/**/*.py
+src/assets/**
+!src/assets/agent-ocr-layer/aviation-review.json
+!src/assets/agent-ocr-layer/the-output-ecaa_قانون_الطيران_المدني_المصري.md
+!src/assets/agent-ocr-layer/the-input-ecaa_قانون_الطيران_المدني_المصري.pdf
+!src/assets/files/1/0h3sqgi7m9tu_القانونالمدنيالمصري.pdf
