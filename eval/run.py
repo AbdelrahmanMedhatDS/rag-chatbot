@@ -168,7 +168,7 @@ async def run(args, cases):
 
     async with httpx.AsyncClient(base_url=args.url, timeout=120) as client:
         if args.seed_only or args.project is None:
-            project = args.project or "evaluation-" + uuid4().hex
+            project = args.project or "evaluation" + uuid4().hex
             await seed(client, project)
             if args.seed_only:
                 print(project)

@@ -12,8 +12,8 @@ from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 
-from helpers import get_settings
 from helpers.collections import allow_reserved_writes, is_reserved_project_id
+from helpers.config import get_settings
 from models import AssetModel, ProjectModel
 from schemas.requests.data_schema import ChunkStrategy
 

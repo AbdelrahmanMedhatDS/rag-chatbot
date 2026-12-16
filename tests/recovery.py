@@ -14,7 +14,7 @@ def post(path, body, headers):
 
 
 def submit(state):
-    project = "recovery-" + uuid4().hex
+    project = "recovery" + uuid4().hex
     boundary = uuid4().hex
     multipart = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="recovery.txt"\r\n'

@@ -1,7 +1,7 @@
 import argparse
 from contextlib import closing
 
-from helpers import get_settings
+from helpers.config import get_settings
 
 from .VectorDBProviderFactory import VectorDBProviderFactory
 

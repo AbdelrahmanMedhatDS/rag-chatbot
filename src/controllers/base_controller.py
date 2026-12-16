@@ -1,6 +1,6 @@
 import random
 import string
-from helpers import Settings, get_settings
+from helpers.config import Settings, get_settings
 import os
 class BaseController():
     

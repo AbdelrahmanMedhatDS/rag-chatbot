@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, UploadFile, status, Request
 from fastapi.responses import JSONResponse
 from controllers import ProcessController
-from helpers import get_settings, Settings
+from helpers.config import Settings, get_settings
 from helpers.collections import is_reserved_project_id, allow_reserved_writes, get_system_reserved_project_ids
 from controllers import DataController, ProjectController
 from enums import ResponseSignal, AssetTypeEnum, ProcessingEnum

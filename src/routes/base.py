@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
-from helpers import Settings, get_settings
+from helpers.config import Settings, get_settings
 
 base_router = APIRouter(prefix="/api/v1", tags=["api_v1"])
 logger = logging.getLogger(__name__)

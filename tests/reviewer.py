@@ -30,7 +30,7 @@ def wait_for_job(client, url):
 
 
 def test_http():
-    project = "review-" + uuid4().hex
+    project = "review" + uuid4().hex
     with httpx.Client(base_url="http://127.0.0.1:8000", timeout=10) as client:
         client.get("/api/v1/").raise_for_status()
         for filename, value, mime in [
