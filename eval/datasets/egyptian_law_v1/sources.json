@@ -1,0 +1,21 @@
+{
+  "id": "egyptian-law-v1",
+  "sources": {
+    "eg-civil-code": {
+      "title": "القانون المدني المصري",
+      "strategy": "Arabic PDF column, article-by-article transcription and visual review",
+      "pages": 170,
+      "path": "src/assets/files/1/0h3sqgi7m9tu_القانونالمدنيالمصري.pdf",
+      "sha256": "2d6419fb262dab712f7bf5f6e31834bea74fbcf03b78ae081dd35d156915eebf"
+    },
+    "eg-aviation-28-1981": {
+      "title": "قانون رقم ٢٨ لسنة ١٩٨١ بإصدار قانون الطيران المدني",
+      "strategy": "OCR transcription checked against the original scan, with corrected numbering and reading order",
+      "pages": 51,
+      "path": "src/assets/agent-ocr-layer/the-input-ecaa_قانون_الطيران_المدني_المصري.pdf",
+      "sha256": "4d68e1afcd86da8cdcc0e421bfb0927c3bc836326c1eb5370715483bca0952a6",
+      "ocr_path": "src/assets/agent-ocr-layer/the-output-ecaa_قانون_الطيران_المدني_المصري.md",
+      "ocr_sha256": "7b6c4eb54466aba6a7f51adb3fdb25c3004180e5f91e22eaca1064afac38689b"
+    }
+  }
+}

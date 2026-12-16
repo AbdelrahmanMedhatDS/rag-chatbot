@@ -12,7 +12,10 @@ from ragas import SingleTurnSample
 from ragas.llms import LangchainLLMWrapper
 from ragas.metrics import Faithfulness, LLMContextRecall
 
-HERE = Path(__file__).parent
+if __package__:
+    from .dataset import DEFAULT_DATASET, validate
+else:
+    from dataset import DEFAULT_DATASET, validate
 
 
 def mean(values):
@@ -24,29 +27,29 @@ def run(url, judge_model, monthly_requests):
     faithfulness, context_recall = Faithfulness(llm=judge), LLMContextRecall(llm=judge)
     project = "evaluation-" + uuid4().hex
     results = []
+    _, cases = validate()
     with httpx.Client(base_url=url, timeout=120) as client:
         upload = client.post(f"/api/v1/data/upload/{project}", files={
-            "file": ("corpus.txt", (HERE / "corpus.txt").read_bytes(), "text/plain"),
+            "file": ("egyptian-law.jsonl", (DEFAULT_DATASET / "passages.jsonl").read_bytes(), "application/x-ndjson"),
         }).raise_for_status().json()
         client.post(f"/api/v1/data/process/{project}", json={
             "file_id": upload["file_id"], "chunk_size": 350, "overlap_size": 15, "chunk_strategy": "legal_article",
         }).raise_for_status()
         client.post(f"/api/v1/nlp/index/push/{project}", json={}).raise_for_status()
-        for line in (HERE / "questions.jsonl").read_text(encoding="utf-8").splitlines():
-            case = json.loads(line)
+        for case in cases["test"]:
             started = perf_counter()
             response = client.post(f"/api/v1/nlp/index/answer/{project}", json={
-                "text": case["query"], "use_memory": False, "limit": 5,
+                "text": case["question"], "use_memory": False, "limit": 5,
             })
             latency = perf_counter() - started
             response.raise_for_status()
             answer = response.json()
             sources = answer["sources"]
-            retrieved = [str((doc.get("metadata") or {}).get("article")) for doc in sources]
-            expected = set(case["articles"])
+            retrieved = [str((doc.get("metadata") or {}).get("evidence_id")) for doc in sources]
+            expected = set(case["evidence_ids"])
             ranks = [rank for rank, number in enumerate(retrieved, 1) if number in expected]
             sample = SingleTurnSample(
-                user_input=case["query"], reference=case["reference"], response=answer["answer"],
+                user_input=case["question"], reference=case["reference"], response=answer["answer"],
                 retrieved_contexts=[doc["text"] for doc in sources],
             )
             review = judge.langchain_llm.bind(response_format={"type": "json_object"}).invoke([
@@ -54,7 +57,7 @@ def run(url, judge_model, monthly_requests):
                 ("user", json.dumps({**case, "answer": sample.response, "context": sample.retrieved_contexts}, ensure_ascii=False)),
             ])
             results.append({
-                "question": case["query"], "latency_s": latency, "model": answer["model"], "usage": answer["usage"],
+                "question": case["question"], "latency_s": latency, "model": answer["model"], "usage": answer["usage"],
                 "recall_at_5": len(expected & set(retrieved)) / len(expected) if expected else None,
                 "reciprocal_rank": (1 / ranks[0] if ranks else 0) if expected else None,
                 "faithfulness": faithfulness.single_turn_score(sample) if expected else None,

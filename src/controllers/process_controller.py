@@ -100,6 +100,11 @@ class ProcessController(BaseController):
         documents: List[Document] = []
 
         for record in records:
+            structured_text = record.get("text")
+            structured_metadata = record.get("metadata")
+            if isinstance(structured_text, str) and structured_text.strip() and isinstance(structured_metadata, dict):
+                documents.append(Document(page_content=structured_text, metadata=structured_metadata))
+                continue
             legal_basis = str(record.get("legal_basis") or "").strip()
             instruction = str(record.get("instruction") or "").strip()
             page_content = legal_basis or instruction
@@ -204,6 +209,10 @@ class ProcessController(BaseController):
         previous_source = None
         article = None
         for document in documents:
+            if document.metadata.get("evidence_id"):
+                segments.append(document)
+                previous_page = previous_source = article = None
+                continue
             source = document.metadata.get("source")
             page = document.metadata.get("page")
             if not isinstance(page, int) or previous_page != page - 1 or source != previous_source:
