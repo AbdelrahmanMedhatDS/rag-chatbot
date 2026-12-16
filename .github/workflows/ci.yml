@@ -13,6 +13,13 @@ jobs:
       - run: docker compose -f docker/compose.reviewer.yml --profile provider-tests up --build --wait
       - run: curl --fail --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:5000/api/v1/
       - run: docker compose -f docker/compose.reviewer.yml exec -T api python - < tests/reviewer.py
+      - name: Verify queued work survives a Temporal restart
+        run: |
+          docker compose -f docker/compose.reviewer.yml stop worker
+          python3 tests/recovery.py submit "$RUNNER_TEMP/recovery-url"
+          docker compose -f docker/compose.reviewer.yml restart temporal
+          docker compose -f docker/compose.reviewer.yml up -d worker
+          python3 tests/recovery.py observe "$RUNNER_TEMP/recovery-url"
       - if: failure()
         run: docker compose -f docker/compose.reviewer.yml --profile provider-tests logs
       - if: always()

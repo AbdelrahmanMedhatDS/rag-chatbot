@@ -1,53 +1,113 @@
+name: legal-rag-reviewer
+
+x-app: &app
+  image: legal-rag-reviewer:local
+  build:
+    context: ..
+    dockerfile: docker/legal-rag-app/Dockerfile
+  env_file:
+    - ${RAG_REVIEWER_ENV_FILE:-reviewer.env}
+  volumes:
+    - reviewer_assets:/runtime
+  networks:
+    - backend
+
 services:
+  # FastAPI application
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:5000:8000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      temporal:
+        condition: service_started
+
+  # Durable ingestion and indexing worker
+  worker:
+    <<: *app
+    command: ["python", "-m", "jobs.worker"]
+    restart: on-failure
+    depends_on:
+      mongo:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      temporal:
+        condition: service_started
+
+  # MongoDB replica set for chunk transactions
   mongo:
     image: mongo:8.2
     command: ["mongod", "--replSet", "review", "--bind_ip_all"]
     volumes:
-      - mongo_review:/data/db
+      - mongo_data:/data/db
+    networks:
+      - backend
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet --eval 'try { rs.status() } catch (_) { rs.initiate({_id:\"review\",members:[{_id:0,host:\"mongo:27017\"}]}) }; if (!db.hello().isWritablePrimary) quit(1)'"]
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --eval '
+          try { rs.status() }
+          catch (_) { rs.initiate({_id:"review",members:[{_id:0,host:"mongo:27017"}]}) }
+          if (!db.hello().isWritablePrimary) quit(1)'
       interval: 3s
       timeout: 5s
       retries: 30
+
+  # Qdrant server shared by the API and worker
   qdrant:
     image: qdrant/qdrant:v1.20.0
     volumes:
-      - qdrant_review:/qdrant/storage
+      - qdrant_data:/qdrant/storage
+    networks:
+      - backend
+
+  # Temporal development server with persistent workflow history
   temporal:
-    image: temporalio/temporal:latest
-    command: ["server", "start-dev", "--ip", "0.0.0.0", "--headless", "--db-filename", "/temporal-data/review.db"]
+    image: temporalio/temporal@sha256:ab03d4a30532dab7c630599232e4c85b860e8bc874e0d3cb839855d7c373ac00
+    command:
+      - server
+      - start-dev
+      - --ip
+      - "0.0.0.0"
+      - --headless
+      - --db-filename
+      - /home/temporal/review.db
     volumes:
-      - temporal_review:/temporal-data
-  worker:
-    build:
-      context: ..
-      dockerfile: docker/legal-rag-app/Dockerfile
-    command: ["python", "-m", "jobs.worker"]
-    env_file: reviewer.env
-    depends_on:
-      mongo:
-        condition: service_healthy
-      temporal:
-        condition: service_started
-    restart: on-failure
+      - temporal_data:/home/temporal
+    networks:
+      - backend
+
+  # Optional pgvector contract-test database
+  postgres:
+    image: pgvector/pgvector:pg16
+    profiles: ["provider-tests"]
+    environment:
+      POSTGRES_DB: reviewer
+      POSTGRES_USER: reviewer
+      POSTGRES_PASSWORD: reviewer
     volumes:
-      - runtime_review:/runtime
-  api:
-    build:
-      context: ..
-      dockerfile: docker/legal-rag-app/Dockerfile
-    env_file: reviewer.env
-    depends_on:
-      qdrant:
-        condition: service_started
-      mongo:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:5000:8000"
-    volumes:
-      - runtime_review:/runtime
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "reviewer", "-d", "reviewer"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+networks:
+  backend:
+    driver: bridge
+
 volumes:
-  mongo_review:
-  runtime_review:
-  qdrant_review:
-  temporal_review:
+  reviewer_assets:
+  mongo_data:
+  qdrant_data:
+  temporal_data:
+  postgres_data:

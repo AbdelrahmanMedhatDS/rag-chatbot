@@ -243,17 +243,17 @@ async def answer_index(request: Request, project_id: str, search_request: Search
 
         with collect_usage() as model_calls:
             answer, full_prompt, chat_history, conversation, details = await nlp_controller.answer_rag_question(
-            project=project,
-            query= search_request.text,
-            limit= search_request.limit,
-            chat_history=search_request.chat_history,
-            conversation_model=conversation_model,
-            conversation_id=search_request.conversation_id,
-            user_id=search_request.user_id,
-            use_memory=search_request.use_memory,
-            enable_query_rewrite=search_request.enable_query_rewrite,
-            allow_web_search=search_request.allow_web_search
-        )
+                project=project,
+                query=search_request.text,
+                limit=search_request.limit,
+                chat_history=search_request.chat_history,
+                conversation_model=conversation_model,
+                conversation_id=search_request.conversation_id,
+                user_id=search_request.user_id,
+                use_memory=search_request.use_memory,
+                enable_query_rewrite=search_request.enable_query_rewrite,
+                allow_web_search=search_request.allow_web_search,
+            )
 
         if not answer:
             return JSONResponse(

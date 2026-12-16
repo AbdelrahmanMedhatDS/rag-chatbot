@@ -30,21 +30,21 @@ class Settings(BaseSettings):
     GENERATION_ENABLED: bool = True
     EMBEDDING_ENABLED: bool = True
 
-    OPENAI_API_KEY: str = None
-    OPENAI_API_URL: str = None
-    COHERE_API_KEY: str = None
+    OPENAI_API_KEY: str | None = None
+    OPENAI_API_URL: str | None = None
+    COHERE_API_KEY: str | None = None
 
-    GENERATION_MODEL_ID: str = None
+    GENERATION_MODEL_ID: str | None = None
     WEB_SEARCH_API_KEY: str | None = None
     WEB_SEARCH_DOMAINS: list[str] = ["gov.eg"]
     SEMANTIC_CACHE_ENABLED: bool = False
     SMALL_GENERATION_MODEL_ID: str | None = None
     LLM_TOKEN_PRICES: dict[str, tuple[float, float]] = {}
-    EMBEDDING_MODEL_ID: str = None
-    EMBEDDING_MODEL_SIZE: int = None
-    INPUT_DAFAULT_MAX_CHARACTERS: int = None
-    GENERATION_DAFAULT_MAX_TOKENS: int = None
-    GENERATION_DAFAULT_TEMPERATURE: float = None
+    EMBEDDING_MODEL_ID: str | None = None
+    EMBEDDING_MODEL_SIZE: int | None = None
+    INPUT_DAFAULT_MAX_CHARACTERS: int = 24000
+    GENERATION_DAFAULT_MAX_TOKENS: int = 500
+    GENERATION_DAFAULT_TEMPERATURE: float = 0.2
     
     # vector db
     RERANKER_MODE: Literal["none", "legal_reference", "cohere"] = "none"
@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     QDRANT_API_KEY: str | None = None
     VECTOR_DB_BACKEND : str
     VECTOR_DB_PATH : str
-    VECTOR_DB_DISTANCE_METHOD: str = None
+    VECTOR_DB_DISTANCE_METHOD: str | None = None
 
     # system reserved collections
     VECTOR_DB_COLLECTION_PREFIX: str = "collection_"
